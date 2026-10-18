@@ -10,12 +10,16 @@ import AuctionGameplay from './components/AuctionGameplay';
 import ResultsScreen from './components/ResultsScreen';
 import ChatPanel from './components/ChatPanel';
 import Leaderboard from './components/Leaderboard';
-import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee } from 'lucide-react';
+import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers } from 'lucide-react';
 import HowIplMegaAuctionWorks from './pages/HowIplMegaAuctionWorks';
 import IplAuctionRulesGuide from './pages/IplAuctionRulesGuide';
 import IplAuctionGameFriends from './pages/IplAuctionGameFriends';
 import CricketManagerGameOnline from './pages/CricketManagerGameOnline';
 import AboutCreator from './pages/AboutCreator';
+import { SEO_PAGES } from './seo/seoPagesData';
+import SeoLandingPage from './seo/SeoLandingPage';
+import SeoHubPage from './seo/SeoHubPage';
+import { usePageMetadata } from './seo/usePageMetadata';
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -38,6 +42,39 @@ export default function App() {
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [selectedTipAmount, setSelectedTipAmount] = useState<number>(50);
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
+
+  // Client-Side Routing for SEO Landing Pages and Hub
+  const [currentPath, setCurrentPath] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return window.location.pathname.replace(/\/$/, '') || '/';
+    }
+    return '/';
+  });
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const path = window.location.pathname.replace(/\/$/, '') || '/';
+      setCurrentPath(path);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateTo = (path: string) => {
+    const normalized = path.replace(/\/$/, '') || '/';
+    if (normalized !== currentPath) {
+      window.history.pushState(null, '', path);
+      setCurrentPath(normalized);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Sync homepage metadata when on root route '/'
+  usePageMetadata({
+    title: 'IPL Auction Game – Play Free IPL Cricket Auction Simulator Online | Auction Pitch',
+    description: 'Play the #1 free IPL auction game online! Experience real-time IPL cricket auction simulation, live multiplayer bidding on IPL stars, manage ₹100 Cr purse, and build your dream team against friends or AI bots.',
+    canonicalUrl: 'https://auctionpitch.vercel.app/',
+  });
 
   const copyToClipboard = async () => {
     try {
@@ -590,6 +627,50 @@ export default function App() {
     );
   }
 
+  // Render Master SEO Hub if on /cricket-auction-hub
+  if (currentPath === '/cricket-auction-hub') {
+    return (
+      <div className={isDarkMode ? 'bg-[#07090e] text-white' : 'bg-slate-50 text-slate-900'}>
+        {room && (
+          <div className="bg-gradient-to-r from-cyan-500 to-blue-500 text-black font-black text-xs py-2.5 px-4 flex items-center justify-between sticky top-0 z-[70] shadow-lg">
+            <span>⚡ You have an active auction in room #{room.roomId} ({room.status})</span>
+            <button
+              onClick={() => navigateTo('/')}
+              className="bg-black text-white hover:bg-slate-900 px-3.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all"
+            >
+              Return to Table
+            </button>
+          </div>
+        )}
+        <SeoHubPage onNavigate={navigateTo} onStartPlay={() => navigateTo('/')} />
+      </div>
+    );
+  }
+
+  // Render individual SEO Landing Page if path matches one of the 15 keywords
+  if (SEO_PAGES[currentPath]) {
+    return (
+      <div className={isDarkMode ? 'bg-[#07090e] text-white' : 'bg-slate-50 text-slate-900'}>
+        {room && (
+          <div className="bg-gradient-to-r from-cyan-500 to-blue-500 text-black font-black text-xs py-2.5 px-4 flex items-center justify-between sticky top-0 z-[70] shadow-lg">
+            <span>⚡ You have an active auction in room #{room.roomId} ({room.status})</span>
+            <button
+              onClick={() => navigateTo('/')}
+              className="bg-black text-white hover:bg-slate-900 px-3.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all"
+            >
+              Return to Table
+            </button>
+          </div>
+        )}
+        <SeoLandingPage
+          page={SEO_PAGES[currentPath]}
+          onNavigate={navigateTo}
+          onStartPlay={() => navigateTo('/')}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-[#050505] text-white' : 'bg-slate-50 text-slate-900'} transition-colors duration-500`}>
       {!user ? (
@@ -745,10 +826,10 @@ export default function App() {
 
             <div className="mt-20 grid grid-cols-2 md:grid-cols-4 gap-4">
               {[
-                { label: 'Active Players', value: '10K+', icon: Users },
-                { label: 'Auctions Held', value: '50K+', icon: Trophy },
-                { label: 'Player Cards', value: '200+', icon: Sparkles },
-                { label: 'Avg Rating', value: '4.9/5', icon: Star },
+                { label: 'Purse Cap', value: '₹100 Cr', icon: Wallet },
+                { label: 'T20 Stars', value: '200+', icon: Sparkles },
+                { label: 'Live Bidding', value: '15s Gavel', icon: Zap },
+                { label: 'Multiplayer', value: 'Rooms & Bots', icon: Users },
               ].map((stat) => (
                 <div key={stat.label} className="p-6 rounded-3xl bg-white/5 border border-white/5 flex flex-col items-center text-center">
                   <stat.icon className="w-5 h-5 text-slate-500 mb-3" />
@@ -757,8 +838,71 @@ export default function App() {
                 </div>
               ))}
             </div>
+
+            {/* Public Cricket Auction Knowledge Base & SEO Guides */}
+            <div className="mt-16 w-full max-w-4xl p-6 sm:p-8 rounded-3xl bg-white/5 border border-white/10 text-center">
+              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base</span>
+              <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight mb-3 font-display">Master the IPL Auction Dynamics</h3>
+              <p className="text-xs text-slate-400 max-w-xl mx-auto mb-6">
+                Explore in-depth auction strategies, team builder formulas, purse math guides, and simulated gavel tactics.
+              </p>
+              
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
+                <a
+                  href="/cricket-auction-hub"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
+                  className="p-3.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-bold text-center transition-all col-span-2 sm:col-span-1"
+                >
+                  ★ Master Topic Hub
+                </a>
+                <a
+                  href="/ipl-auction-game"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-game'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  IPL Auction Game
+                </a>
+                <a
+                  href="/build-your-ipl-team"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/build-your-ipl-team'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Build Your IPL Team
+                </a>
+                <a
+                  href="/ipl-auction-strategy"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-strategy'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Auction Strategy Guide
+                </a>
+                <a
+                  href="/ipl-mega-auction-game"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-mega-auction-game'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Mega Auction Mode
+                </a>
+                <a
+                  href="/virtual-ipl-auction"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/virtual-ipl-auction'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Virtual Auction Hall
+                </a>
+              </div>
+
+              <a
+                href="/cricket-auction-hub"
+                onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
+                className="inline-flex items-center gap-1.5 text-xs font-black text-cyan-400 hover:text-white uppercase tracking-wider transition-colors"
+              >
+                <span>View All 15 Cricket Auction Guides</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </a>
+            </div>
             
-            <div className="mt-24 flex flex-col items-center gap-6 pb-12">
+            <div className="mt-20 flex flex-col items-center gap-6 pb-12">
               <a 
                 href="mailto:divye0005@gmail.com?subject=IPL Auction Donation"
                 className="text-[11px] font-black text-slate-500 uppercase tracking-[0.2em] hover:text-cyan-400 transition-all flex items-center gap-3 group"
@@ -1452,7 +1596,18 @@ export default function App() {
                       <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-1">Cricket Knowledge & SEO Guides</span>
                       <h3 className="text-2xl font-black uppercase text-white tracking-tight font-display">IPL Auction Strategy & Hub</h3>
                     </div>
-                    <span className="text-xs text-slate-400 font-bold">Master the Mega Auction</span>
+                    <a
+                      href="/cricket-auction-hub"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        navigateTo('/cricket-auction-hub');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Browse All 15 Pages Hub</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </a>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -1605,6 +1760,49 @@ export default function App() {
                </div>
              </div>
              
+             {/* Crawlable Internal Links for SEO and Players */}
+             <div className="flex flex-wrap justify-center gap-3 text-xs text-slate-400 font-bold max-w-xl mx-auto my-4">
+               <a 
+                 href="/cricket-auction-hub"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 Cricket Auction Hub
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
+                 href="/ipl-auction-game"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-game'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 IPL Auction Game
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
+                 href="/build-your-ipl-team"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/build-your-ipl-team'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 Build Your Team
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
+                 href="/ipl-auction-strategy"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-strategy'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 Auction Strategy
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
+                 href="/virtual-ipl-auction"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/virtual-ipl-auction'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 Virtual Auction
+               </a>
+             </div>
+
              <a 
                 href="mailto:divye0005@gmail.com?subject=IPL Auction Donation"
                 className="text-[11px] font-black text-slate-500 uppercase tracking-[0.2em] hover:text-cyan-400 transition-all flex items-center justify-center gap-3"
@@ -2025,6 +2223,49 @@ export default function App() {
                   >
                     <Send className="w-3.5 h-3.5 text-blue-400" />
                     Telegram Community
+                  </a>
+                </div>
+
+                {/* Crawlable Internal Links for SEO and Players */}
+                <div className="flex flex-wrap justify-center gap-3 text-xs text-slate-400 font-bold max-w-xl mx-auto pt-2">
+                  <a 
+                    href="/cricket-auction-hub"
+                    onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
+                    className="hover:text-cyan-400 transition-colors cursor-pointer"
+                  >
+                    Cricket Auction Hub
+                  </a>
+                  <span className="text-slate-600">•</span>
+                  <a 
+                    href="/ipl-auction-game"
+                    onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-game'); }}
+                    className="hover:text-cyan-400 transition-colors cursor-pointer"
+                  >
+                    IPL Auction Game
+                  </a>
+                  <span className="text-slate-600">•</span>
+                  <a 
+                    href="/build-your-ipl-team"
+                    onClick={(e) => { e.preventDefault(); navigateTo('/build-your-ipl-team'); }}
+                    className="hover:text-cyan-400 transition-colors cursor-pointer"
+                  >
+                    Build Your Team
+                  </a>
+                  <span className="text-slate-600">•</span>
+                  <a 
+                    href="/ipl-auction-strategy"
+                    onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-strategy'); }}
+                    className="hover:text-cyan-400 transition-colors cursor-pointer"
+                  >
+                    Auction Strategy
+                  </a>
+                  <span className="text-slate-600">•</span>
+                  <a 
+                    href="/virtual-ipl-auction"
+                    onClick={(e) => { e.preventDefault(); navigateTo('/virtual-ipl-auction'); }}
+                    className="hover:text-cyan-400 transition-colors cursor-pointer"
+                  >
+                    Virtual Auction
                   </a>
                 </div>
               </div>
