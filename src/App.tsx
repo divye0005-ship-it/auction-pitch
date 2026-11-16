@@ -298,6 +298,9 @@ export default function App() {
       const unsubscribe = dbService.subscribeToRoom(room.roomId, (updatedRoom) => {
         if (updatedRoom) {
           setRoom(updatedRoom);
+        } else {
+          localStorage.removeItem('activeRoomId');
+          setRoom(null);
         }
       });
       return () => {
@@ -306,9 +309,9 @@ export default function App() {
     }
   }, [room?.roomId]);
 
-  const fetchPublicRooms = async () => {
+  const fetchPublicRooms = async (forceRefresh = false) => {
     if (user?.uid) {
-      const rooms = await dbService.getPublicRooms();
+      const rooms = await dbService.getPublicRooms(forceRefresh);
       setPublicRooms(rooms);
     }
   };
@@ -316,7 +319,7 @@ export default function App() {
   // Only query public rooms when the user opens the rooms directory view
   useEffect(() => {
     if (user?.uid && currentView === 'rooms') {
-      fetchPublicRooms();
+      fetchPublicRooms(false);
     }
   }, [user?.uid, currentView]);
 
@@ -335,44 +338,22 @@ export default function App() {
     updateRank();
   }, [user?.uid, user?.totalWinnings]);
 
-  const cleanedUpUserRoomsRef = useRef<string | null>(null);
+  // Automatically delete inactive rooms (inactive >= 1 hour) every 1 hour
   useEffect(() => {
-    if (!user?.uid || cleanedUpUserRoomsRef.current === user.uid) return;
-    cleanedUpUserRoomsRef.current = user.uid;
+    dbService.cleanupLocalInactiveRooms();
+    if (!user?.uid) return;
 
-    const cleanupStaleRooms = async () => {
+    const runInactiveRoomCleanup = async () => {
       try {
-        // Run stale cleanup at most once every 24 hours per user to avoid quota consumption
-        const lastCleanup = localStorage.getItem('last_stale_cleanup');
-        if (lastCleanup && Date.now() - parseInt(lastCleanup, 10) < 24 * 60 * 60 * 1000) return;
-        localStorage.setItem('last_stale_cleanup', Date.now().toString());
-
-        const querySnapshot = await getDocs(query(
-          collection(db, 'rooms'),
-          where('status', '==', 'active'),
-          where('hostId', '==', user.uid),
-          limit(5)
-        ));
-        
-        const now = Date.now();
-        for (const docSnap of querySnapshot.docs) {
-          const roomData = docSnap.data() as Room;
-          const players = Object.values(roomData.players);
-          const hasRealPlayer = players.some(p => !p.isBot);
-          
-          const isStale = roomData.createdAt && now - roomData.createdAt.toMillis() > 1 * 60 * 60 * 1000;
-          const isBotOnly = !hasRealPlayer;
-          
-          if ((hasRealPlayer && isStale) || (isBotOnly && !roomData.isPublic)) {
-            await dbService.terminateRoom(roomData.roomId);
-          }
-        }
+        await dbService.cleanupInactiveRooms();
       } catch (e) {
-        console.error('Cleanup failed:', e);
+        console.error('Inactive room cleanup failed:', e);
       }
     };
 
-    cleanupStaleRooms();
+    runInactiveRoomCleanup();
+    const intervalId = setInterval(runInactiveRoomCleanup, 60 * 60 * 1000);
+    return () => clearInterval(intervalId);
   }, [user?.uid]);
 
   // Removed global seedAndCleanup that costs 200 read quotas per session.
@@ -582,9 +563,11 @@ export default function App() {
 
   const handleLeaveRoom = async () => {
     if (!room || !user) return;
-    const playersArr = Object.values(room.players);
-    if (playersArr.length === 1) {
-      // Delete room logic could go here
+    const playersArr = Object.values(room.players) as any[];
+    const humanPlayers = playersArr.filter(p => !p.isBot);
+    localStorage.removeItem('activeRoomId');
+    if (room.hostId === user.uid && room.status === 'waiting' && humanPlayers.length <= 1) {
+      await dbService.deleteRoom(room.roomId).catch(() => {});
     } else {
       await dbService.leaveRoom(room.roomId, user.uid);
     }
@@ -1221,11 +1204,14 @@ export default function App() {
               </div>
             ) : currentView === 'rooms' ? (
               <div className="bento-item glass-dark">
-                <div className="flex items-center justify-between mb-8">
-                  <h2 className="text-3xl font-black uppercase tracking-tighter font-display">Public Auctions</h2>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+                  <div>
+                    <h2 className="text-3xl font-black uppercase tracking-tighter font-display">Public Auctions</h2>
+                    <p className="text-[11px] font-bold text-slate-500 mt-1">Inactive rooms are automatically deleted after 1 hr</p>
+                  </div>
                   <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
                     <button 
-                      onClick={fetchPublicRooms}
+                      onClick={() => fetchPublicRooms(true)}
                       className="px-4 py-2 rounded-xl glass hover:bg-white/10 transition-all text-slate-300 text-[10px] font-black uppercase tracking-widest flex items-center gap-2"
                     >
                       <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">

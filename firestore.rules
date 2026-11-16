@@ -103,9 +103,9 @@ service cloud.firestore {
     }
 
     function isValidRoom(data) {
-      return hasOnlyAllowedFields(data, ['roomId', 'title', 'hostId', 'status', 'currentBidderId', 'currentBidAmount', 'currentPlayerId', 'timerEnd', 'players', 'squads', 'purses', 'auctionedPlayerIds', 'createdAt', 'playersCount', 'revealTimer', 'isPublic', 'skipVotes', 'terminateVotes']) &&
+      return hasOnlyAllowedFields(data, ['roomId', 'title', 'hostId', 'status', 'currentBidderId', 'currentBidAmount', 'currentPlayerId', 'timerEnd', 'players', 'squads', 'purses', 'auctionedPlayerIds', 'createdAt', 'lastActivityAt', 'playersCount', 'revealTimer', 'isPublic', 'skipVotes', 'terminateVotes']) &&
              data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 8 &&
-             data.hostId == request.auth.uid &&
+             data.hostId is string && data.hostId.size() > 0 && data.hostId.size() <= 128 &&
              data.status in ['waiting', 'active', 'finished'] &&
              data.players is map &&
              data.squads is map &&
@@ -157,11 +157,17 @@ service cloud.firestore {
 
     match /rooms/{roomId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidRoom(request.resource.data);
-      allow update: if isAuthenticated() && (isAdmin() || isValidRoom(request.resource.data));
+      allow create: if isAuthenticated() && isValidRoom(request.resource.data) && request.resource.data.hostId == request.auth.uid;
+      allow update: if isAuthenticated() && (
+        isAdmin() ||
+        (isValidRoom(request.resource.data) && request.resource.data.hostId == resource.data.hostId)
+      );
       allow delete: if isAuthenticated() && (
-        isAdmin() || 
-        (resource.data.players.keys().size() == 0 && request.time > resource.data.createdAt + duration.value(30, 'm'))
+        isAdmin() ||
+        (resource.data.hostId == request.auth.uid && resource.data.status == 'waiting') ||
+        (resource.data.players.keys().size() == 0 && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(30, 'm')) ||
+        ('lastActivityAt' in resource.data && resource.data.lastActivityAt is timestamp && request.time >= resource.data.lastActivityAt + duration.value(1, 'h')) ||
+        ((!('lastActivityAt' in resource.data) || !(resource.data.lastActivityAt is timestamp)) && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(1, 'h'))
       );
       
       match /messages/{messageId} {

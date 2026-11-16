@@ -1,6 +1,6 @@
 import { db, auth, runTransaction, increment, arrayUnion } from '../firebase';
 import { 
-  doc, getDoc, setDoc, collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, getDocs, serverTimestamp, getCountFromServer, orderBy, limit, limitToLast
+  doc, getDoc, setDoc, collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, getDocs, serverTimestamp, getCountFromServer, orderBy, limit, limitToLast, Timestamp
 } from 'firebase/firestore';
 import { UserProfile, Room, Player, Message } from '../types';
 import { getNextBidAmount } from '../lib/auctionUtils';
@@ -77,6 +77,39 @@ let inFlightPublicRooms: Promise<Room[]> | null = null;
 
 const roomDocCache = new Map<string, { data: Room; timestamp: number }>();
 const rankCache = new Map<string, { rank: number; winnings: number; timestamp: number }>();
+
+// -------------------------------------------------------------
+// INACTIVE ROOM CLEANUP HELPERS (Auto-delete after 1 hour)
+// -------------------------------------------------------------
+export const INACTIVE_ROOM_TTL_MS = 60 * 60 * 1000; // 1 hour
+const INACTIVE_CLEANUP_STORAGE_KEY = 'ipl_last_inactive_rooms_cleanup';
+let inFlightInactiveCleanup: Promise<number> | null = null;
+
+function getTimestampMillis(val: any): number {
+  if (!val) return 0;
+  if (typeof val === 'number') return val;
+  if (typeof val.toMillis === 'function') return val.toMillis();
+  if (typeof val.seconds === 'number') return val.seconds * 1000;
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+export function getRoomLastActivityMs(room: Partial<Room> | null | undefined): number {
+  if (!room) return 0;
+  const activityMs = getTimestampMillis(room.lastActivityAt);
+  if (activityMs > 0) return activityMs;
+  return getTimestampMillis(room.createdAt);
+}
+
+export function isRoomInactive(room: Partial<Room> | null | undefined, now = Date.now()): boolean {
+  const lastActiveMs = getRoomLastActivityMs(room);
+  if (lastActiveMs <= 0) return false;
+  return now - lastActiveMs >= INACTIVE_ROOM_TTL_MS;
+}
 
 // -------------------------------------------------------------
 // CIRCUIT BREAKER: Stops runaway reads and endless reconnection storms
@@ -206,6 +239,7 @@ export const dbService = {
     }
     if (r) {
       r.status = 'active';
+      r.lastActivityAt = Date.now();
       saveLocalRoom(roomId, r);
       if (cachedPublicRooms) {
         cachedPublicRooms = cachedPublicRooms.filter(pr => pr.roomId !== roomId);
@@ -516,7 +550,8 @@ export const dbService = {
         cachedPublicRooms = cachedPublicRooms.filter(r => r.roomId !== roomId);
       }
       await updateDoc(doc(db, 'rooms', roomId), {
-        status: 'finished'
+        status: 'finished',
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -531,7 +566,8 @@ export const dbService = {
     try {
       const roomRef = doc(db, 'rooms', roomId);
       await updateDoc(roomRef, {
-        terminateVotes: arrayUnion(userId)
+        terminateVotes: arrayUnion(userId),
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}/terminate`);
@@ -544,6 +580,7 @@ export const dbService = {
       if (r) {
         if (!r.skipVotes) r.skipVotes = [];
         if (!r.skipVotes.includes(userId)) r.skipVotes.push(userId);
+        r.lastActivityAt = Date.now();
         saveLocalRoom(roomId, r);
         notifyLocalRoom(roomId);
       }
@@ -552,7 +589,8 @@ export const dbService = {
     try {
       const roomRef = doc(db, 'rooms', roomId);
       await updateDoc(roomRef, {
-        skipVotes: arrayUnion(userId)
+        skipVotes: arrayUnion(userId),
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}/skip`);
@@ -583,20 +621,27 @@ export const dbService = {
 
   // Rooms
   async createRoom(room: Room): Promise<void> {
+    const now = Date.now();
     if (isLocalRoom(room.roomId)) {
-      saveLocalRoom(room.roomId, { ...room });
+      saveLocalRoom(room.roomId, {
+        ...room,
+        createdAt: room.createdAt || now,
+        lastActivityAt: now
+      });
       notifyLocalRoom(room.roomId);
       return;
     }
     try {
-      roomDocCache.set(room.roomId, { data: room, timestamp: Date.now() });
+      const cachedRoom = { ...room, createdAt: room.createdAt || now, lastActivityAt: now };
+      roomDocCache.set(room.roomId, { data: cachedRoom, timestamp: now });
       if (room.isPublic) {
         if (!cachedPublicRooms) cachedPublicRooms = [];
-        cachedPublicRooms = [room, ...cachedPublicRooms.filter(r => r.roomId !== room.roomId)];
+        cachedPublicRooms = [cachedRoom, ...cachedPublicRooms.filter(r => r.roomId !== room.roomId)];
       }
       await setDoc(doc(db, 'rooms', room.roomId), {
         ...room,
-        createdAt: serverTimestamp()
+        createdAt: serverTimestamp(),
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, `rooms/${room.roomId}`);
@@ -604,20 +649,45 @@ export const dbService = {
   },
 
   async getRoom(roomId: string): Promise<Room | null> {
-    if (isLocalRoom(roomId)) {
-      return getLocalRoom(roomId);
-    }
     const now = Date.now();
+    if (isLocalRoom(roomId)) {
+      const local = getLocalRoom(roomId);
+      if (local && isRoomInactive(local, now)) {
+        saveLocalRoom(roomId, null);
+        localRoomListeners.delete(roomId);
+        localRoomMessages.delete(roomId);
+        localMessageListeners.delete(roomId);
+        return null;
+      }
+      return local;
+    }
     const cached = roomDocCache.get(roomId);
     if (cached && now - cached.timestamp < 15000) {
-      return cached.data;
+      if (isRoomInactive(cached.data, now)) {
+        roomDocCache.delete(roomId);
+      } else {
+        return cached.data;
+      }
     }
 
     try {
       console.log(`🔥 FIRESTORE READ TRIGGERED: [getRoom] single get for RoomID: ${roomId}`);
-      const docSnap = await getDoc(doc(db, 'rooms', roomId));
+      const docRef = doc(db, 'rooms', roomId);
+      const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
         const data = docSnap.data() as Room;
+        if (isRoomInactive(data, now)) {
+          // Room has been inactive for >= 1 hour: auto-delete it
+          roomDocCache.delete(roomId);
+          if (cachedPublicRooms) {
+            cachedPublicRooms = cachedPublicRooms.filter(r => r.roomId !== roomId);
+          }
+          if (typeof window !== 'undefined' && localStorage.getItem('activeRoomId') === roomId) {
+            localStorage.removeItem('activeRoomId');
+          }
+          deleteDoc(docRef).catch(() => {});
+          return null;
+        }
         roomDocCache.set(roomId, { data, timestamp: Date.now() });
         return data;
       }
@@ -687,6 +757,7 @@ export const dbService = {
             (r as any)[key] = updates[key];
           }
         }
+        r.lastActivityAt = Date.now();
         saveLocalRoom(roomId, r);
         notifyLocalRoom(roomId);
       }
@@ -696,13 +767,16 @@ export const dbService = {
     try {
       const cached = roomDocCache.get(roomId);
       if (cached) {
-        Object.assign(cached.data, updates);
+        Object.assign(cached.data, updates, { lastActivityAt: Date.now() });
         cached.timestamp = Date.now();
       }
       if (updates.status && updates.status !== 'waiting' && cachedPublicRooms) {
         cachedPublicRooms = cachedPublicRooms.filter(r => r.roomId !== roomId);
       }
-      await updateDoc(doc(db, 'rooms', roomId), updates);
+      await updateDoc(doc(db, 'rooms', roomId), {
+        ...updates,
+        lastActivityAt: serverTimestamp()
+      });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
     }
@@ -714,7 +788,8 @@ export const dbService = {
       await updateDoc(doc(db, 'rooms', roomId), {
         [`players.${user.uid}`]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL },
         [`squads.${user.uid}`]: [],
-        [`purses.${user.uid}`]: 10000
+        [`purses.${user.uid}`]: 10000,
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -732,7 +807,8 @@ export const dbService = {
       await updateDoc(doc(db, 'rooms', roomId), {
         [`players.${userId}`]: deleteField(),
         [`squads.${userId}`]: deleteField(),
-        [`purses.${userId}`]: deleteField()
+        [`purses.${userId}`]: deleteField(),
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -753,6 +829,7 @@ export const dbService = {
 
       r.currentBidAmount = amount;
       r.currentBidderId = userId;
+      r.lastActivityAt = now;
       // Overtime rule: only extend timer by 4s if auction is active and less than 3.5s remain
       const remaining = (r.timerEnd || 0) - now;
       if (remaining > 0 && remaining < 3500) {
@@ -777,11 +854,16 @@ export const dbService = {
       const remaining = (cached?.timerEnd || 0) - now;
       const newTimerEnd = (remaining > 0 && remaining < 3500) ? now + 4000 : (cached?.timerEnd || now + 10000);
 
+      if (cached) {
+        cached.lastActivityAt = now;
+      }
+
       // Direct write (0 document reads incurred!)
       await updateDoc(roomRef, {
         currentBidAmount: amount,
         currentBidderId: userId,
-        timerEnd: newTimerEnd
+        timerEnd: newTimerEnd,
+        lastActivityAt: serverTimestamp()
       });
     } catch (error: any) {
       const msg = (error instanceof Error ? error.message : String(error)) || '';
@@ -803,6 +885,7 @@ export const dbService = {
         r.currentBidAmount = 0;
         r.currentBidderId = null;
         r.skipVotes = [];
+        r.lastActivityAt = Date.now();
         saveLocalRoom(roomId, r);
         notifyLocalRoom(roomId);
       }
@@ -815,7 +898,8 @@ export const dbService = {
         currentPlayerId: null,
         currentBidAmount: 0,
         currentBidderId: null,
-        skipVotes: []
+        skipVotes: [],
+        lastActivityAt: serverTimestamp()
       });
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}`);
@@ -826,11 +910,11 @@ export const dbService = {
     const now = Date.now();
     // Cache for 2 minutes to prevent spamming Firestore
     if (!forceRefresh && cachedPublicRooms && now - lastPublicRoomsFetch < 2 * 60 * 1000) {
-      return cachedPublicRooms;
+      return cachedPublicRooms.filter(r => !isRoomInactive(r, now));
     }
 
     if (isCircuitBreakerActive()) {
-      return cachedPublicRooms || [];
+      return (cachedPublicRooms || []).filter(r => !isRoomInactive(r, now));
     }
 
     if (inFlightPublicRooms) {
@@ -848,9 +932,23 @@ export const dbService = {
           limit(10)
         );
         const snapshot = await getDocs(q);
-        const rooms = snapshot.docs
-          .map(d => d.data() as Room)
-          .filter(room => Object.keys(room.players || {}).length > 0)
+        const currentNow = Date.now();
+        const activeRooms: Room[] = [];
+
+        snapshot.docs.forEach((d) => {
+          const roomData = d.data() as Room;
+          if (isRoomInactive(roomData, currentNow)) {
+            // Opportunistically delete inactive waiting rooms (0 extra reads)
+            roomDocCache.delete(roomData.roomId);
+            deleteDoc(d.ref).catch(() => {});
+            return;
+          }
+          if (Object.keys(roomData.players || {}).length > 0) {
+            activeRooms.push(roomData);
+          }
+        });
+
+        const rooms = activeRooms
           .sort((a, b) => {
             const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.seconds ? a.createdAt.seconds * 1000 : 0);
             const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.seconds ? b.createdAt.seconds * 1000 : 0);
@@ -947,6 +1045,7 @@ export const dbService = {
         r.currentBidAmount = 0;
         r.currentBidderId = null;
         r.skipVotes = [];
+        r.lastActivityAt = Date.now();
 
         if (bidderId) {
           if (!r.squads[bidderId]) r.squads[bidderId] = [];
@@ -976,12 +1075,17 @@ export const dbService = {
         currentPlayerId: null,
         currentBidAmount: 0,
         currentBidderId: null,
-        skipVotes: []
+        skipVotes: [],
+        lastActivityAt: serverTimestamp()
       };
 
       if (bidderId && finalBidAmount > 0) {
         updates[`squads.${bidderId}`] = arrayUnion(playerId);
         updates[`purses.${bidderId}`] = increment(-finalBidAmount);
+      }
+
+      if (cached) {
+        cached.lastActivityAt = Date.now();
       }
 
       // Direct write (0 document reads incurred!)
@@ -1003,38 +1107,175 @@ export const dbService = {
     }
   },
 
-  async cleanupEmptyRooms(): Promise<void> {
-    try {
-      console.log("🔥 FIRESTORE READ TRIGGERED: [cleanupEmptyRooms]");
-      const roomsRef = collection(db, 'rooms');
-      const q = query(roomsRef, where('status', '==', 'waiting'), limit(10));
-      const querySnapshot = await getDocs(q);
-      
-      const now = Date.now();
-      const thirtyMinutesInMs = 30 * 60 * 1000;
-      
-      const { writeBatch } = await import('firebase/firestore');
-      const batch = writeBatch(db);
-      let deletedCount = 0;
+  cleanupLocalInactiveRooms(): number {
+    if (typeof window === 'undefined') return 0;
+    const now = Date.now();
+    let cleanedCount = 0;
 
-      querySnapshot.forEach((docSnap) => {
-        const room = docSnap.data() as Room;
-        const createdAt = room.createdAt?.toMillis ? room.createdAt.toMillis() : 0;
-        const playersCount = Object.keys(room.players || {}).length;
-
-        if (playersCount === 0 && (now - createdAt) > thirtyMinutesInMs) {
-          batch.delete(docSnap.ref);
-          deletedCount++;
+    // 1. Clean in-memory localRooms map
+    for (const [rId, r] of localRooms.entries()) {
+      if (isRoomInactive(r, now)) {
+        saveLocalRoom(rId, null);
+        localRoomListeners.delete(rId);
+        localRoomMessages.delete(rId);
+        localMessageListeners.delete(rId);
+        if (localStorage.getItem('activeRoomId') === rId) {
+          localStorage.removeItem('activeRoomId');
         }
-      });
-
-      if (deletedCount > 0) {
-        await batch.commit();
-        console.log(`Cleaned up ${deletedCount} empty rooms.`);
+        cleanedCount++;
       }
-    } catch (error) {
-      console.warn("Room cleanup failed:", error);
     }
+
+    // 2. Clean persisted local/session storage rooms
+    const cleanStorage = (storage: Storage) => {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < storage.length; i++) {
+          const key = storage.key(i);
+          if (key && key.startsWith(LOCAL_ROOM_STORAGE_KEY)) {
+            const raw = storage.getItem(key);
+            if (!raw) continue;
+            try {
+              const parsed = JSON.parse(raw) as Room;
+              if (isRoomInactive(parsed, now)) {
+                keysToRemove.push(key);
+                const rId = key.slice(LOCAL_ROOM_STORAGE_KEY.length);
+                localRooms.delete(rId);
+                localRoomListeners.delete(rId);
+                localRoomMessages.delete(rId);
+                localMessageListeners.delete(rId);
+                if (localStorage.getItem('activeRoomId') === rId) {
+                  localStorage.removeItem('activeRoomId');
+                }
+              }
+            } catch {
+              keysToRemove.push(key);
+            }
+          }
+        }
+        keysToRemove.forEach((k) => {
+          storage.removeItem(k);
+          cleanedCount++;
+        });
+      } catch (e) {}
+    };
+
+    cleanStorage(sessionStorage);
+    cleanStorage(localStorage);
+
+    return cleanedCount;
+  },
+
+  async cleanupInactiveRooms(options?: { force?: boolean }): Promise<number> {
+    const localCleaned = this.cleanupLocalInactiveRooms();
+
+    if (isCircuitBreakerActive() || !auth.currentUser) {
+      return localCleaned;
+    }
+
+    const now = Date.now();
+    if (!options?.force && typeof window !== 'undefined') {
+      try {
+        const lastRun = parseInt(localStorage.getItem(INACTIVE_CLEANUP_STORAGE_KEY) || '0', 10);
+        if (lastRun && now - lastRun < INACTIVE_ROOM_TTL_MS) {
+          return localCleaned;
+        }
+      } catch (e) {}
+    }
+
+    if (inFlightInactiveCleanup) {
+      return inFlightInactiveCleanup;
+    }
+
+    inFlightInactiveCleanup = (async () => {
+      let deletedCount = localCleaned;
+      try {
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(INACTIVE_CLEANUP_STORAGE_KEY, now.toString());
+          } catch (e) {}
+        }
+
+        const cutoffTimestamp = Timestamp.fromMillis(now - INACTIVE_ROOM_TTL_MS);
+        const docsToDelete = new Map<string, { ref: any; room: Room }>();
+
+        // Query 1: Rooms explicitly tracked via lastActivityAt older than 1 hour
+        console.log("🔥 FIRESTORE READ TRIGGERED: [cleanupInactiveRooms] Querying rooms inactive >= 1 hr");
+        const activityQuery = query(
+          collection(db, 'rooms'),
+          where('lastActivityAt', '<=', cutoffTimestamp),
+          limit(20)
+        );
+        const activitySnap = await getDocs(activityQuery);
+        activitySnap.forEach((docSnap) => {
+          const roomData = docSnap.data() as Room;
+          if (isRoomInactive(roomData, now)) {
+            docsToDelete.set(docSnap.id, { ref: docSnap.ref, room: roomData });
+          }
+        });
+
+        // Query 2: Fallback for legacy rooms without lastActivityAt (createdAt >= 1 hr ago)
+        if (docsToDelete.size < 20) {
+          const legacyQuery = query(
+            collection(db, 'rooms'),
+            where('createdAt', '<=', cutoffTimestamp),
+            limit(20)
+          );
+          const legacySnap = await getDocs(legacyQuery);
+          legacySnap.forEach((docSnap) => {
+            if (!docsToDelete.has(docSnap.id)) {
+              const roomData = docSnap.data() as Room;
+              if (isRoomInactive(roomData, now)) {
+                docsToDelete.set(docSnap.id, { ref: docSnap.ref, room: roomData });
+              }
+            }
+          });
+        }
+
+        if (docsToDelete.size > 0) {
+          const entries = Array.from(docsToDelete.entries());
+          const results = await Promise.allSettled(
+            entries.map(([, entry]) => deleteDoc(entry.ref))
+          );
+
+          const activeSavedRoomId = typeof window !== 'undefined' ? localStorage.getItem('activeRoomId') : null;
+          results.forEach((res, idx) => {
+            if (res.status === 'fulfilled') {
+              const [roomId] = entries[idx];
+              roomDocCache.delete(roomId);
+              if (cachedPublicRooms) {
+                cachedPublicRooms = cachedPublicRooms.filter(r => r.roomId !== roomId);
+              }
+              if (activeSavedRoomId === roomId && typeof window !== 'undefined') {
+                localStorage.removeItem('activeRoomId');
+              }
+              deletedCount++;
+            }
+          });
+
+          if (deletedCount > 0) {
+            console.log(`Auto-deleted ${deletedCount} inactive room(s) (>1 hr).`);
+          }
+        }
+      } catch (error: any) {
+        const msg = String(error?.message || error);
+        if (msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
+          tripCircuitBreaker();
+        } else {
+          console.warn("Inactive room cleanup failed:", error);
+        }
+      } finally {
+        inFlightInactiveCleanup = null;
+      }
+
+      return deletedCount;
+    })();
+
+    return inFlightInactiveCleanup;
+  },
+
+  async cleanupEmptyRooms(): Promise<void> {
+    await this.cleanupInactiveRooms();
   },
 
   async deleteRoom(roomId: string): Promise<void> {

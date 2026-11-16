@@ -49,6 +49,7 @@ export interface Room {
   skipVotes: string[];
   terminateVotes?: string[];
   createdAt: any;
+  lastActivityAt?: any;
 }
 
 export interface Message {

@@ -50,7 +50,8 @@
         "purses": { "type": "object" },
         "auctionedPlayerIds": { "type": "array", "items": { "type": "string" } },
         "skipVotes": { "type": "array", "items": { "type": "string" } },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastActivityAt": { "type": "string", "format": "date-time" }
       },
       "required": ["roomId", "hostId", "status", "playersCount", "revealTimer", "isPublic", "players", "squads", "purses", "auctionedPlayerIds", "skipVotes"]
     },
