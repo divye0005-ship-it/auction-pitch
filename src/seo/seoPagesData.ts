@@ -1,3 +1,5 @@
+import { HIGH_IMPRESSION_SEO_PAGES } from './highImpressionSeoPages';
+
 export interface FaqItem {
   question: string;
   answer: string;
@@ -11,20 +13,43 @@ export interface SectionContent {
   callout?: string;
 }
 
+export interface HowToStep {
+  step: string;
+  title: string;
+  detail: string;
+}
+
+export interface ComparisonTable {
+  heading: string;
+  subheading?: string;
+  columns: string[];
+  rows: string[][];
+}
+
 export interface SeoPageData {
   slug: string; // e.g. "/ipl-auction-game"
   title: string;
   metaDescription: string;
   h1: string;
-  category: 'IPL Auction Game' | 'Team Building & Strategy' | 'IPL & Cricket Gaming';
+  category:
+    | 'IPL Auction Game'
+    | 'Team Building & Strategy'
+    | 'IPL & Cricket Gaming'
+    | 'Quick Play & Game Modes';
   badge: string;
   introLead: string;
   introDescription: string;
+  quickFacts?: {
+    label: string;
+    value: string;
+  }[];
   keyHighlights: {
     title: string;
     description: string;
     icon: 'wallet' | 'users' | 'bot' | 'trophy' | 'timer' | 'shield';
   }[];
+  howToSteps?: HowToStep[];
+  comparisonTable?: ComparisonTable;
   sections: SectionContent[];
   tacticalTip: {
     title: string;
@@ -37,92 +62,141 @@ export interface SeoPageData {
 export const BASE_URL = 'https://auctionpitch.vercel.app';
 
 export const SEO_PAGES: Record<string, SeoPageData> = {
+  ...HIGH_IMPRESSION_SEO_PAGES,
+
   '/ipl-auction-game': {
     slug: '/ipl-auction-game',
-    title: 'IPL Auction Game – Play Live Cricket Auction Simulation',
-    metaDescription: 'Play the free online IPL auction game on Auction Pitch. Bid in real time with ₹100 Cr purse, battle AI bots or friends, and assemble your champion T20 squad.',
-    h1: 'IPL Auction Game: Real-Time Cricket Bidding Experience',
+    title: 'IPL Auction Game Free Online – Play With Friends or AI',
+    metaDescription: 'Play the free IPL auction game online with no download. Start with ₹100 Cr, outbid friends or smart AI bots in real time, and build your highest-scoring T20 XI.',
+    h1: 'IPL Auction Game: Free Real-Time Cricket Bidding Online',
     category: 'IPL Auction Game',
     badge: 'Flagship Simulation',
-    introLead: 'Take your seat at the virtual franchise auction table.',
-    introDescription: 'Auction Pitch brings the electric tension of the Indian Premier League auction gavel to your web browser. Start with a full ₹100 Crore purse, monitor countdown timers, raise bids against sharp AI bots or live friends, and craft a balanced squad across batters, bowlers, all-rounders, and wicketkeepers.',
+    introLead: 'Take your seat at the live franchise auction table—free in your browser with ₹100 Crore to spend.',
+    introDescription: 'Auction Pitch brings the high-voltage drama of an IPL auction table straight to your phone or PC. Enter as a Guest or sign in with Google, battle adaptive AI bots or invite friends via a 6-character code, bid under a live countdown timer with 4-second overtime rules, and assemble the highest-scoring T20 squad.',
+    quickFacts: [
+      { label: 'Starting Purse', value: '₹100 Crore' },
+      { label: 'Round Timers', value: '10s / 15s / 30s' },
+      { label: 'Opponents', value: 'Friends & AI Bots' },
+      { label: 'Price & Install', value: 'Free • Zero Download' },
+    ],
     keyHighlights: [
       {
-        title: '₹100 Crore Purse Allocation',
-        description: 'Realistic budget caps force every franchise owner to make calculated trade-offs between marquee stars and squad depth.',
+        title: '₹100 Crore Purse Cap',
+        description: 'Strict budget ceilings force real franchise trade-offs between marquee icons and balanced squad depth.',
         icon: 'wallet',
       },
       {
-        title: 'Real-Time Gavel Timer',
-        description: 'Dynamic 15-second countdowns reset with every bid, replicating the adrenaline of real auction floor bidding wars.',
+        title: 'Live Timer & 4s Overtime',
+        description: 'Pick 10s, 15s, or 30s timers. Bids under 3.5s automatically extend the clock to 4s for fair counter-bids.',
         icon: 'timer',
       },
       {
-        title: 'Intelligent AI Bots',
-        description: 'Trained to evaluate player scores, remaining purse, and squad balance to counter irrational spending.',
+        title: 'Zero-Lag AI Bots',
+        description: 'Solo games against bots run locally in your browser with smart budget-aware valuation and instant responses.',
         icon: 'bot',
       },
       {
-        title: 'Multiplayer & Solo Modes',
-        description: 'Create private 6-letter room codes to play with friends or jump instantly into solo practice matches.',
+        title: 'Private 6-Char Rooms',
+        description: 'Share a room code on WhatsApp or Telegram to host private multiplayer auctions with friends anytime.',
         icon: 'users',
       },
     ],
+    howToSteps: [
+      {
+        step: '01',
+        title: 'Launch Free in Browser',
+        detail: 'Tap Play Auction Pitch and choose Guest Play for instant entry, or sign in with Google to save your career leaderboard points.',
+      },
+      {
+        step: '02',
+        title: 'Configure Your Auction Room',
+        detail: 'Select room capacity, reveal timer (10s, 15s, or 30s), Public or Private visibility, and add adaptive AI bots if you want solo or hybrid play.',
+      },
+      {
+        step: '03',
+        title: 'Scout Stats & Place Live Bids',
+        detail: 'Check each player’s T20 runs, wickets, strike rate, economy, base price, and Auction Score before raising your bid ahead of the hammer.',
+      },
+      {
+        step: '04',
+        title: 'Dominate the Final Points Table',
+        detail: 'Every acquired cricketer adds their Auction Score to your franchise tally. Outscore rival managers while managing your ₹100 Crore purse cleanly.',
+      },
+    ],
+    comparisonTable: {
+      heading: 'IPL Auction Game Budget Allocation Cheat Sheet',
+      subheading: 'Smart ₹100 Crore spending targets to avoid running broke mid-auction',
+      columns: ['Auction Stage', 'Target Purse Spend', 'Strategic Goal', 'Common Mistake to Avoid'],
+      rows: [
+        ['Opening Marquee Lots', '₹20 Cr – ₹30 Cr', 'Lock 1–2 foundational 920+ point anchors', 'Spending ₹45 Cr+ on two players early'],
+        ['Core All-Rounders & Bowlers', '₹35 Cr – ₹45 Cr', 'Secure dual-impact players & strike bowlers', 'Ignoring economy & role scarcity'],
+        ['Mid-Order & Keeper Fill', '₹15 Cr – ₹25 Cr', 'Target high points-per-Crore value picks', 'Entering ego bidding wars past ₹12 Cr'],
+        ['Late-Round Closing Sweep', '₹10 Cr – ₹20 Cr', 'Sweep bargain 850+ players while rivals are broke', 'Arriving with under ₹5 Cr left'],
+      ],
+    },
     sections: [
       {
-        heading: 'How the Auction Pitch Game Mechanics Work',
+        heading: 'How the Auction Pitch IPL Auction Game Works',
         subheading: 'From the Opening Marquee Call to the Final Hammer',
         paragraphs: [
-          'In Auction Pitch, every round presents an authentic T20 cricketer with their official base price and auction performance score. Participants enter a dynamic bidding lobby where players are called sequentially.',
-          'When a player is up for bid, participants can increment offers by standard brackets—₹10 Lakhs, ₹20 Lakhs, ₹50 Lakhs, or ₹1 Crore—directly mirroring genuine franchise proceedings. If no rival enters a higher bid before the clock hits zero, the player is sold to the highest bidder.',
+          'In Auction Pitch, every round puts a T20 cricketer on the auction stage with their role (Batter, Bowler, All-Rounder, or Wicket-Keeper), base price, career T20 numbers, and transparent Auction Score.',
+          'Managers bid sequentially in standard increments while the live countdown ticks down. Whenever a fresh bid arrives with fewer than 3.5 seconds left, the overtime rule adds breathing room up to 4 seconds so no one wins purely on a laggy last-millisecond click. Once the clock hits zero, the cricketer is sold immediately, the winning purse deducts, and the next lot steps up.',
         ],
         bulletPoints: [
-          'Live countdown timer resets on counter-bids to allow tactical last-second moves.',
-          'Audio voice announcements call out player names, current bids, and hammer strikes.',
-          'Squad composition meters guarantee you track your domestic core, wicketkeeper needs, and all-rounder balance.',
+          'Live voice announcements call player names, active bids, and SOLD verdicts (with one-click mute toggle).',
+          'Mutual Skip Vote lets tables quickly pass unwanted lots without waiting for the timer to expire.',
+          'Real-time squad and purse panels let you inspect every rival’s remaining budget and roster gaps.',
         ],
       },
       {
-        heading: 'Overcoming the Marquee Trap: Balancing Stars vs Depth',
-        subheading: 'Why Spending 30% of Your Purse on One Player Can Break Your Season',
+        heading: 'Overcoming the Marquee Trap: Stars vs Squad Depth',
+        subheading: 'Why Points Per Crore Beats Emotional Superstar Bidding',
         paragraphs: [
-          'New auction players often commit the classic mistake of splurging ₹25–₹30 Crore on the very first marquee all-rounder or captain. While superstars deliver high individual scores, cricket matches are won by complete eleven-man units.',
-          'Auction Pitch rewards managers who calculate average cost per remaining slot. If you secure two marquee stars but are left with only ₹5 Crore for your remaining 8 players, your squad total will suffer against disciplined opponents.',
+          'New IPL auction game players almost always fall into the marquee trap—spending ₹25–₹30 Crore on the first iconic batter or bowler just to win the opening bidding war. Because every manager is capped at ₹100 Crore, overpaying early leaves you helpless when high-scoring all-rounders and strike bowlers enter the room minutes later.',
+          'Winning Auction Pitch managers think in Points Per Crore. Securing three 900-point contributors for ₹8 Crore each adds 2,700 points for ₹24 Crore, far outperforming a single 980-point star bought for the same price.',
         ],
-        callout: 'Pro Rule: Never let your average available purse per unfilled squad slot drop below ₹1.5 Crore before you have secured your primary wicketkeeper and strike bowlers.',
+        callout: 'Pro Rule: Track rival remaining purses after every sold player. Once two opponents drop below ₹25 Crore, your preserved budget gives you full pricing power over the middle sets.',
       },
       {
-        heading: 'Solo Practice vs Live Multiplayer Rooms',
-        subheading: 'Train Tactics Against Bots or Settle Rivalries with Friends',
+        heading: 'Solo AI Practice vs Private Multiplayer Rooms',
+        subheading: 'Play Anytime Alone or Host Instant Matches With Friends',
         paragraphs: [
-          'Whether you have 10 minutes for a quick solo warm-up or an entire evening to challenge your cricket group chat, Auction Pitch accommodates both formats seamlessly.',
-          'Private multiplayer rooms allow the room host to configure timer speed (10s, 15s, or 30s) and squad size limits. You can share your room link or code via WhatsApp or Telegram with one click, without requiring any app installations or payments.',
+          'Have 10 minutes free? Create a room, tap Add Bot in the lobby, and start an instant solo auction. Solo rooms automatically switch to our local engine so timers, bot bids, and hammer transitions execute with zero lag.',
+          'Ready for bragging rights with friends? Switch your room to Private, copy the 6-character Room Code, and share it on WhatsApp or Telegram. Everyone joins directly from their mobile or desktop browser with zero downloads, plus live room chat to banter over every steal.',
         ],
       },
     ],
     tacticalTip: {
-      title: 'The Counter-Bidding Cadence',
-      advice: 'Wait until the clock shows 4 seconds before entering your bid. This forces competing AI bots and human opponents into quick recalculation mode rather than giving them a relaxed 10-second window to reconsider.',
+      title: 'The 4-Second Counter-Bidding Rhythm',
+      advice: 'Know your hard walk-away ceiling before entering any bidding duel. Let impatient rivals push the early increments, step in calmly before the 3.5-second mark, and fold instantly the moment a rival crosses fair value.',
     },
     faqs: [
       {
-        question: 'Is Auction Pitch completely free to play?',
-        answer: 'Yes, Auction Pitch is 100% free with no pay-to-win mechanics, in-game tokens, or mandatory subscriptions. All features, player pools, and multiplayer rooms are open to everyone.',
+        question: 'Is this IPL auction game completely free to play?',
+        answer: 'Yes. Auction Pitch is 100% free with no pay-to-win mechanics, paid coins, or subscriptions. Solo AI bots, public lobbies, and private multiplayer rooms are open to everyone.',
       },
       {
-        question: 'Can I play this IPL auction game on my mobile phone?',
-        answer: 'Absolutely. Auction Pitch is built as a fully responsive progressive web app that runs smoothly on Chrome, Safari, Firefox, and Edge across iOS and Android devices without downloading anything from an app store.',
+        question: 'Can I play the IPL auction game on my mobile phone without downloading an app?',
+        answer: 'Yes. Auction Pitch runs directly in Chrome, Safari, Firefox, and Edge on both Android and iOS devices with a touch-friendly layout and zero app store download.',
       },
       {
-        question: 'How do the AI bots decide when to stop bidding?',
-        answer: 'Our AI bots evaluate each player based on their T20 auction performance points, their remaining budget, and their missing squad roles. If a player exceeds their statistical fair value threshold, the bot will drop out to conserve capital.',
+        question: 'How do AI bots bid in solo mode?',
+        answer: 'AI bots evaluate each player’s T20 Auction Score alongside their own remaining purse so they bid competitively on strong players and fold when bidding wars become overpriced.',
       },
       {
-        question: 'Is this game officially affiliated with the BCCI or IPL?',
-        answer: 'No. Auction Pitch is an independent fan simulation game developed for cricket strategy enthusiasts. It is not officially associated with, endorsed by, or affiliated with the Board of Control for Cricket in India (BCCI) or the Indian Premier League (IPL).',
+        question: 'Can I play with friends using a private room code?',
+        answer: 'Yes. Create a Private room to get a 6-character code, share it with your group via WhatsApp or Telegram, and start bidding together in real time.',
+      },
+      {
+        question: 'How is the winner decided at the end of the auction?',
+        answer: 'Every player you buy contributes their T20 Auction Score to your franchise total. At the end of the session, the manager with the highest cumulative squad score wins the podium.',
+      },
+      {
+        question: 'Is Auction Pitch officially affiliated with the BCCI or IPL?',
+        answer: 'No. Auction Pitch is an independent fan-built cricket auction simulation game created for strategy enthusiasts and is not officially affiliated with or endorsed by BCCI or IPL.',
       },
     ],
-    relatedSlugs: ['/online-ipl-auction-game', '/ipl-auction-simulator', '/ipl-auction-strategy', '/build-your-ipl-team'],
+    relatedSlugs: ['/best-ipl-auction-game', '/play-auction-game', '/cricket-auction-game', '/ipl-auction-strategy'],
   },
 
   '/online-ipl-auction-game': {
@@ -296,83 +370,135 @@ export const SEO_PAGES: Record<string, SeoPageData> = {
 
   '/cricket-auction-game': {
     slug: '/cricket-auction-game',
-    title: 'Cricket Auction Game – Online Bidding & Squad Builder',
-    metaDescription: 'Step into the cricket auction table! Manage team purses, bid on legendary T20 players, and construct an unbeatable eleven in this free cricket auction game.',
-    h1: 'Cricket Auction Game: Build Your Ultimate T20 Roster',
+    title: 'Cricket Auction Game Free Online – Bid & Build Your T20 XI',
+    metaDescription: 'Play the free cricket auction game online on Auction Pitch. Manage ₹100 Cr, outbid friends or AI bots live on T20 stars, and win on total squad auction points.',
+    h1: 'Cricket Auction Game: Live Bidding & T20 Squad Builder',
     category: 'IPL Auction Game',
-    badge: 'T20 Cricket Gaming',
-    introLead: 'Where cricket knowledge meets high-stakes financial strategy.',
-    introDescription: 'If you pride yourself on knowing player strike rates, boundary percentages, and bowling economy under pressure, Auction Pitch is your ultimate proving ground. Assemble an elite eleven by bidding live against competitive managers.',
+    badge: 'Most Popular Mode',
+    introLead: 'Turn your cricket knowledge into live ₹100 Crore bidding wins against friends or AI bots.',
+    introDescription: 'Looking for a fast, realistic cricket auction game you can play immediately in your browser? Auction Pitch puts you at a live gavel table where every batter, bowler, all-rounder, and wicket-keeper is exclusive—outthink rival managers, guard your purse, and top the squad points standings.',
+    quickFacts: [
+      { label: 'Virtual Budget', value: '₹100 Crore' },
+      { label: 'Game Modes', value: 'Solo AI, Public & Private' },
+      { label: 'Roles Tracked', value: 'BAT • BOWL • AR • WK' },
+      { label: 'Access', value: '100% Free Browser App' },
+    ],
     keyHighlights: [
       {
-        title: 'All-Round Cricket Pool',
-        description: 'Rich rosters spanning explosive openers, middle-order anchors, mystery spinners, and pace spearheads.',
+        title: 'All-Round T20 Cricket Pool',
+        description: 'Scout explosive openers, middle-order anchors, wicket-takers, all-rounders, and keepers with real T20 stats.',
         icon: 'trophy',
       },
       {
         title: 'Four Core Specialisms',
-        description: 'Track and balance your Batting, Bowling, All-Rounder, and Wicketkeeper representation in real time.',
+        description: 'Track your Batters, Bowlers, All-Rounders, and Wicket-Keepers in real time as your roster fills.',
         icon: 'shield',
       },
       {
-        title: 'Real-Time Leaderboards',
-        description: 'Track your career auction points and climb regional rankings with every tournament victory.',
+        title: 'Points-Based Leaderboard',
+        description: 'Every acquired cricketer adds their Auction Score to your total; climb global rankings with Google sign-in.',
         icon: 'users',
       },
       {
-        title: 'Dynamic Bidding Gavel',
-        description: 'Intuitive increment buttons let you hike offers swiftly to deter timid competitors.',
+        title: 'Anti-Snipe Gavel Timer',
+        description: 'Pick 10s, 15s, or 30s timers with automatic 4-second overtime extensions on late counter-bids.',
         icon: 'timer',
       },
     ],
+    howToSteps: [
+      {
+        step: '01',
+        title: 'Open Auction Pitch & Choose Your Mode',
+        detail: 'Start instantly via Guest Play or Google Sign-In. Create a private room for friends, join a public lobby, or play solo against AI bots.',
+      },
+      {
+        step: '02',
+        title: 'Evaluate Every Player Card Quickly',
+        detail: 'Review role, career runs or wickets, strike rate or economy, base price, and Auction Score before tapping Bid.',
+      },
+      {
+        step: '03',
+        title: 'Outbid Rivals Without Draining Your Purse',
+        detail: 'Track opponent remaining budgets and step away from inflated bidding wars to scoop up mid-round steals.',
+      },
+      {
+        step: '04',
+        title: 'Review Squad Points & Podium Finish',
+        detail: 'Compare total squad scores, remaining purses, and player rosters on the results screen once the final hammer falls.',
+      },
+    ],
+    comparisonTable: {
+      heading: 'Cricket Auction Game vs Traditional Fantasy Cricket',
+      subheading: 'Why live auction gameplay creates deeper cricket strategy every match',
+      columns: ['Gameplay Aspect', 'Auction Pitch (Live Auction)', 'Standard Fantasy Cricket'],
+      rows: [
+        ['Player Ownership', 'Exclusive—only 1 manager owns each player', 'Shared—every user picks the same stars'],
+        ['Player Pricing', 'Dynamic—rises and falls with live table demand', 'Static—fixed credits set before match'],
+        ['Head-to-Head Interaction', 'Direct live bidding wars, bluffs & room chat', 'Passive—no live interaction during draft'],
+        ['Solo Practice Option', 'Play anytime against adaptive AI bots', 'Requires real scheduled matches'],
+      ],
+    },
     sections: [
       {
-        heading: 'Why Cricket Fans Love Auction Games',
-        subheading: 'Moving Beyond Passive Fantasy Lineups',
+        heading: 'Why Cricket Fans Love Live Cricket Auction Games',
+        subheading: 'Moving Beyond Passive Fantasy Lineups Into Exclusive Ownership',
         paragraphs: [
-          'In standard fantasy cricket, every user can select the same five marquee superstars because players are priced statically using fixed fantasy credits. There is little room for psychological warfare or budget bargaining.',
-          'In a live cricket auction game, every transaction is exclusive. If an opponent buys Jasprit Bumrah or Virat Kohli, they are gone from the board permanently. You must adapt on the fly, pivoting to alternate targets and discovering hidden value.',
+          'In standard fantasy cricket, every user can select the same five marquee superstars because players are priced statically using fixed credits. There is little room for table psychology, counter-bidding, or budget bargaining.',
+          'In a live cricket auction game, every transaction is exclusive. If an opponent buys Virat Kohli or Jasprit Bumrah, they are gone from the board permanently. You must adapt on the fly, read remaining purses around the room, and uncover high-scoring value picks.',
         ],
       },
       {
         heading: 'Building Around the Modern T20 Meta',
-        subheading: 'Why All-Rounders Command Record Gavel Prices',
+        subheading: 'Why All-Rounders & Strike Bowlers Decide Auction Tables',
         paragraphs: [
-          'Modern T20 cricket demands deep batting down to number eight and at least six genuine bowling options. Specialists who only bowl or only bat face tactical vulnerabilities against dynamic field placements.',
-          'In Auction Pitch, all-rounders carry dual-threat point ratings. Investing in versatile players allows you to maximize total roster output without draining purse reserves on redundant top-order anchors.',
+          'Modern T20 cricket demands deep batting and versatile bowling options. Specialists who contribute in only one narrow role can leave your roster exposed if you overpay for them early.',
+          'In Auction Pitch, high-impact all-rounders and economical strike bowlers consistently deliver elite Auction Scores. Spreading your ₹100 Crore across versatile contributors outperforms pouring half your wallet into two headline batters.',
+        ],
+        bulletPoints: [
+          'Compare Auction Score against current bid to measure real Points Per Crore.',
+          'Monitor rival squads—when two managers still need a Wicket-Keeper, expect late price spikes.',
+          'Use the Skip Vote button to speed past lots nobody at the table wants.',
         ],
       },
       {
-        heading: 'Managing Room Dynamics',
-        subheading: 'Reading Opponents Across Public and Private Tables',
+        heading: 'Public Tables, Private Friend Codes & Solo AI Practice',
+        subheading: 'Every Way to Enjoy a Cricket Auction Game Online',
         paragraphs: [
-          'Play in public matchmaking rooms to test your skills against random cricket fans across the globe, or host private tables with friends to settle fierce cricket debates with live bidding gavel battles.',
+          'Jump into Public Auctions to test your instincts against online fans, host Private Rooms with a 6-character WhatsApp code for your friend circle, or run instant zero-lag solo tables against AI bots whenever you want a quick 10-minute match.',
         ],
       },
     ],
     tacticalTip: {
-      title: 'The Uncontested Bid Trap',
-      advice: 'Never place an opening bid on a player you do not genuinely want just to "push up the price." If other managers read your bluff and stay silent, you will be stuck with an unwanted asset that burns valuable purse.',
+      title: 'Avoid the Uncontested Bluff Bid',
+      advice: 'Never place a bid on a player you do not genuinely want just to drive up the price. If rivals spot your bluff and fold immediately, you end up paying for an unwanted player and shrinking your budget for real targets.',
     },
     faqs: [
       {
         question: 'What happens if no one bids on a player?',
-        answer: 'If the timer expires with zero bids placed, the player is declared "Unsold" and the auction immediately moves forward to the next cricketer in the pool.',
+        answer: 'If the timer expires with zero bids placed, the player goes Unsold and the auction automatically moves forward to the next cricketer in the pool.',
       },
       {
-        question: 'Can I change my squad after the auction ends?',
-        answer: 'No. Just like real cricket auctions, all purchases finalized under the hammer are permanent for that match. Your final squad is judged strictly on the players you secured during the live session.',
+        question: 'Can I play this cricket auction game with friends online?',
+        answer: 'Yes. Create a Private room to get a 6-character code, share it via WhatsApp or Telegram, and bid live together on any mobile or desktop browser.',
       },
       {
-        question: 'Is there a minimum number of players I must acquire?',
-        answer: 'Yes. Depending on your room settings (e.g. 5, 8, or 11 players), you must ensure your remaining purse covers the minimum base price for all remaining unfilled slots.',
+        question: 'Can I play solo against computer bots?',
+        answer: 'Yes. Add AI bots in the room lobby before clicking Start Auction—solo human rooms automatically run on our zero-lag local engine for instant gameplay.',
       },
       {
         question: 'How do points determine the match winner?',
-        answer: 'Each acquired player adds their verified T20 performance score to your franchise total. The manager with the highest cumulative squad score takes first place on the podium.',
+        answer: 'Each acquired player adds their T20 Auction Score to your franchise total. The manager with the highest cumulative squad score takes first place on the final podium.',
+      },
+      {
+        question: 'Can I edit or undo a purchase after the hammer drops?',
+        answer: 'No. Just like real cricket auctions, every finalized hammer sale is permanent for that room, making disciplined budget tracking essential.',
+      },
+      {
+        question: 'Is Auction Pitch free on mobile and PC?',
+        answer: 'Yes, 100% free with zero downloads, zero paywalls, and full browser compatibility across Android, iOS, Windows, and Mac.',
       },
     ],
-    relatedSlugs: ['/ipl-auction-game', '/online-cricket-auction-simulator', '/create-your-dream-ipl-team', '/build-your-ipl-team'],
+    relatedSlugs: ['/auction-cricket-game', '/cricket-auction-game-online', '/cricket-auction-games', '/ipl-auction-game'],
   },
 
   '/ipl-team-builder-game': {
@@ -1286,13 +1412,23 @@ export const SEO_SLUGS = Object.keys(SEO_PAGES);
 export const SEO_CATEGORIES = [
   {
     name: 'IPL Auction Game',
-    description: 'Play and master the core IPL auction mechanics, live timer bidding, and purse management.',
+    description: 'Play and master the core IPL auction mechanics, live timer bidding, comparisons, and purse management.',
     slugs: [
       '/ipl-auction-game',
+      '/best-ipl-auction-game',
       '/online-ipl-auction-game',
       '/ipl-auction-simulator',
       '/cricket-auction-game',
       '/ipl-team-builder-game',
+    ],
+  },
+  {
+    name: 'Quick Play & Game Modes',
+    description: 'Jump directly into free browser auction rooms, learn live bidding tactics, and host multiplayer tables.',
+    slugs: [
+      '/play-auction-game',
+      '/auction-game',
+      '/cricket-auction-game-online',
     ],
   },
   {
@@ -1308,8 +1444,10 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'IPL & Cricket Gaming',
-    description: 'Explore mini auctions, mega auctions, virtual gavel rooms, and franchise owner roleplay.',
+    description: 'Explore cricket auction formats, scouting guides, mini/mega simulations, and franchise owner roleplay.',
     slugs: [
+      '/cricket-auction-games',
+      '/auction-cricket-game',
       '/ipl-mini-auction-game',
       '/ipl-mega-auction-game',
       '/virtual-ipl-auction',

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SEO_CATEGORIES, SEO_PAGES, BASE_URL } from './seoPagesData';
+import { SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
 import {
   Layers,
@@ -26,10 +26,11 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
   const hubCanonical = `${BASE_URL}/cricket-auction-hub`;
+  const totalGuides = SEO_SLUGS.length;
 
   usePageMetadata({
     title: 'IPL Cricket Auction Hub – Complete Simulator & Strategy Guides',
-    description: 'Explore all 15 free IPL auction simulation guides, team building strategies, purse calculators, and multiplayer tools on Auction Pitch.',
+    description: `Explore all ${totalGuides} free IPL & cricket auction game guides, live bidding tactics, team-building blueprints, and multiplayer walkthroughs on Auction Pitch.`,
     canonicalUrl: hubCanonical,
     schema: {
       '@context': 'https://schema.org',
@@ -39,7 +40,7 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
           '@id': `${hubCanonical}#collection`,
           url: hubCanonical,
           name: 'IPL Cricket Auction Hub – Complete Simulator & Strategy Guides',
-          description: 'Directory of all 15 cricket auction game guides and simulations.',
+          description: `Directory of all ${totalGuides} cricket auction game guides and simulations.`,
           isPartOf: {
             '@type': 'WebSite',
             '@id': `${BASE_URL}/#website`,
@@ -184,7 +185,7 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
 
           {/* Category Filter Tabs */}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {['All', 'IPL Auction Game', 'Team Building & Strategy', 'IPL & Cricket Gaming'].map((cat) => (
+            {['All', 'IPL Auction Game', 'Quick Play & Game Modes', 'Team Building & Strategy', 'IPL & Cricket Gaming'].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
@@ -273,20 +274,21 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
               Structured Learning Paths
             </span>
             <h2 className="text-3xl font-black text-white tracking-tight font-display">
-              Three Pillars of Auction Mastery
+              Four Pillars of Auction Mastery
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {SEO_CATEGORIES.map((cat, idx) => (
               <div
                 key={idx}
-                className="p-8 rounded-3xl bg-gradient-to-b from-[#0c1017] to-[#080b10] border border-white/10"
+                className="p-7 rounded-3xl bg-gradient-to-b from-[#0c1017] to-[#080b10] border border-white/10"
               >
                 <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-6">
                   {idx === 0 && <Wallet className="w-6 h-6" />}
-                  {idx === 1 && <Trophy className="w-6 h-6" />}
-                  {idx === 2 && <Users className="w-6 h-6" />}
+                  {idx === 1 && <Play className="w-6 h-6" />}
+                  {idx === 2 && <Trophy className="w-6 h-6" />}
+                  {idx === 3 && <Users className="w-6 h-6" />}
                 </div>
 
                 <h3 className="text-xl font-black text-white mb-2">{cat.name}</h3>

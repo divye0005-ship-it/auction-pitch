@@ -7,6 +7,7 @@ export interface PageMetadataConfig {
   ogType?: string;
   ogImage?: string;
   schema?: Record<string, unknown> | Array<Record<string, unknown>>;
+  enabled?: boolean;
 }
 
 export function usePageMetadata({
@@ -16,8 +17,11 @@ export function usePageMetadata({
   ogType = 'website',
   ogImage = 'https://scores.iplt20.com/ipl/playerimages/Virat%20Kohli.png',
   schema,
+  enabled = true,
 }: PageMetadataConfig) {
   useEffect(() => {
+    if (!enabled) return;
+
     // 1. Update Document Title
     document.title = title;
 
@@ -95,5 +99,5 @@ export function usePageMetadata({
         existingScript.remove();
       }
     };
-  }, [title, description, canonicalUrl, ogType, ogImage, schema]);
+  }, [title, description, canonicalUrl, ogType, ogImage, schema, enabled]);
 }

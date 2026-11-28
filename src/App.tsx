@@ -16,7 +16,7 @@ import IplAuctionRulesGuide from './pages/IplAuctionRulesGuide';
 import IplAuctionGameFriends from './pages/IplAuctionGameFriends';
 import CricketManagerGameOnline from './pages/CricketManagerGameOnline';
 import AboutCreator from './pages/AboutCreator';
-import { SEO_PAGES } from './seo/seoPagesData';
+import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import SeoLandingPage from './seo/SeoLandingPage';
 import SeoHubPage from './seo/SeoHubPage';
 import { usePageMetadata } from './seo/usePageMetadata';
@@ -69,11 +69,12 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Sync homepage metadata when on root route '/'
+  // Sync homepage metadata ONLY when on root route '/'
   usePageMetadata({
-    title: 'IPL Auction Game – Play Free IPL Cricket Auction Simulator Online | Auction Pitch',
-    description: 'Play the #1 free IPL auction game online! Experience real-time IPL cricket auction simulation, live multiplayer bidding on IPL stars, manage ₹100 Cr purse, and build your dream team against friends or AI bots.',
+    title: 'Auction Pitch – Free Online IPL & Cricket Auction Game',
+    description: 'Play the free IPL & cricket auction game online! Bid live with a ₹100 Cr purse against friends or smart AI bots—no download needed. Start playing now.',
     canonicalUrl: 'https://auctionpitch.vercel.app/',
+    enabled: currentPath === '/',
   });
 
   const copyToClipboard = async () => {
@@ -596,21 +597,7 @@ export default function App() {
     }
   }, [room?.terminateVotes, room?.players, room?.status, room?.roomId]);
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
-        <div className="relative">
-          <div className="w-24 h-24 border-4 border-white/10 rounded-full"></div>
-          <div className="w-24 h-24 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin absolute inset-0"></div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <Trophy className="w-8 h-8 text-cyan-500 animate-pulse" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Render Master SEO Hub if on /cricket-auction-hub
+  // Render Master SEO Hub immediately (never block SEO pages behind auth loading spinner)
   if (currentPath === '/cricket-auction-hub') {
     return (
       <div className={isDarkMode ? 'bg-[#07090e] text-white' : 'bg-slate-50 text-slate-900'}>
@@ -630,7 +617,7 @@ export default function App() {
     );
   }
 
-  // Render individual SEO Landing Page if path matches one of the 15 keywords
+  // Render individual SEO Landing Page immediately without waiting on Firebase Auth
   if (SEO_PAGES[currentPath]) {
     return (
       <div className={isDarkMode ? 'bg-[#07090e] text-white' : 'bg-slate-50 text-slate-900'}>
@@ -650,6 +637,20 @@ export default function App() {
           onNavigate={navigateTo}
           onStartPlay={() => navigateTo('/')}
         />
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#050505] flex items-center justify-center">
+        <div className="relative">
+          <div className="w-24 h-24 border-4 border-white/10 rounded-full"></div>
+          <div className="w-24 h-24 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin absolute inset-0"></div>
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Trophy className="w-8 h-8 text-cyan-500 animate-pulse" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -846,32 +847,32 @@ export default function App() {
                   IPL Auction Game
                 </a>
                 <a
-                  href="/build-your-ipl-team"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/build-your-ipl-team'); }}
+                  href="/play-auction-game"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/play-auction-game'); }}
                   className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
                 >
-                  Build Your IPL Team
+                  Play Auction Game
                 </a>
                 <a
-                  href="/ipl-auction-strategy"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-strategy'); }}
+                  href="/best-ipl-auction-game"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/best-ipl-auction-game'); }}
                   className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
                 >
-                  Auction Strategy Guide
+                  Best IPL Auction Game
                 </a>
                 <a
-                  href="/ipl-mega-auction-game"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-mega-auction-game'); }}
+                  href="/cricket-auction-game-online"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-game-online'); }}
                   className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
                 >
-                  Mega Auction Mode
+                  Cricket Auction Online
                 </a>
                 <a
-                  href="/virtual-ipl-auction"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/virtual-ipl-auction'); }}
+                  href="/auction-cricket-game"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/auction-cricket-game'); }}
                   className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
                 >
-                  Virtual Auction Hall
+                  Auction Cricket Game
                 </a>
               </div>
 
@@ -880,7 +881,7 @@ export default function App() {
                 onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
                 className="inline-flex items-center gap-1.5 text-xs font-black text-cyan-400 hover:text-white uppercase tracking-wider transition-colors"
               >
-                <span>View All 15 Cricket Auction Guides</span>
+                <span>View All {SEO_SLUGS.length} Cricket Auction Guides</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -1591,7 +1592,7 @@ export default function App() {
                       className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
                     >
                       <Layers className="w-3.5 h-3.5" />
-                      <span>Browse All 15 Pages Hub</span>
+                      <span>Browse All {SEO_SLUGS.length} Pages Hub</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </a>
                   </div>

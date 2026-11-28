@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SeoPageData, SEO_PAGES, BASE_URL } from './seoPagesData';
+import { SeoPageData, SEO_PAGES, SEO_SLUGS, BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
 import {
   Wallet,
@@ -32,9 +32,10 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const canonicalUrl = `${BASE_URL}${page.slug}`;
+  const totalGuides = SEO_SLUGS.length;
 
   // Structured Data Schema for Search Engines
-  const schemaGraph = [
+  const schemaGraph: Record<string, unknown>[] = [
     {
       '@type': 'WebPage',
       '@id': `${canonicalUrl}#webpage`,
@@ -101,6 +102,21 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
       })),
     },
   ];
+
+  if (page.howToSteps && page.howToSteps.length > 0) {
+    schemaGraph.push({
+      '@type': 'HowTo',
+      '@id': `${canonicalUrl}#howto`,
+      name: `How to Play: ${page.h1}`,
+      description: page.metaDescription,
+      step: page.howToSteps.map((s, idx) => ({
+        '@type': 'HowToStep',
+        position: idx + 1,
+        name: s.title,
+        text: s.detail,
+      })),
+    });
+  }
 
   usePageMetadata({
     title: page.title,
@@ -254,7 +270,7 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
               className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Layers className="w-4 h-4 text-cyan-400" />
-              <span>Explore All 15 Guides</span>
+              <span>Explore All {totalGuides} Guides</span>
             </a>
           </div>
 
@@ -262,6 +278,25 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
           <p className="text-[11px] text-slate-500 mt-4">
             * 100% Free browser simulation • No downloads or mandatory accounts required • Virtual in-game currency
           </p>
+
+          {/* Optional Quick Facts Strip */}
+          {page.quickFacts && page.quickFacts.length > 0 && (
+            <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl mx-auto">
+              {page.quickFacts.map((fact, idx) => (
+                <div
+                  key={idx}
+                  className="p-3.5 rounded-2xl bg-[#0c1017]/90 border border-white/10 text-center"
+                >
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-1">
+                    {fact.label}
+                  </div>
+                  <div className="text-sm sm:text-base font-black text-cyan-300 font-display">
+                    {fact.value}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </header>
 
         {/* 4 Feature Highlights Grid */}
@@ -286,10 +321,87 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
           </div>
         </section>
 
+        {/* Optional Step-by-Step How-To Walkthrough */}
+        {page.howToSteps && page.howToSteps.length > 0 && (
+          <section aria-label="How to Play Step by Step" className="mb-16 sm:mb-20">
+            <div className="text-center max-w-2xl mx-auto mb-8">
+              <span className="text-xs font-black text-cyan-400 uppercase tracking-widest block mb-2">
+                Step-by-Step Guide
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight font-display">
+                How to Get Started in Minutes
+              </h2>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
+              {page.howToSteps.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="p-6 rounded-3xl bg-[#0c1017]/80 border border-white/10 hover:border-cyan-500/30 transition-all"
+                >
+                  <div className="text-2xl font-black text-cyan-400/90 font-display mb-3">
+                    {item.step}
+                  </div>
+                  <h3 className="text-base font-black text-white tracking-tight mb-2">
+                    {item.title}
+                  </h3>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Content Layout: Main Article + Sticky Strategy Sidebar */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-12 mb-16 sm:mb-20">
           {/* Main Article Content */}
           <article className="lg:col-span-8 space-y-10">
+            {page.comparisonTable && (
+              <section className="p-6 sm:p-8 rounded-3xl bg-[#0c1017]/80 border border-cyan-500/20 shadow-xl overflow-hidden">
+                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight mb-2 font-display">
+                  {page.comparisonTable.heading}
+                </h2>
+                {page.comparisonTable.subheading && (
+                  <p className="text-xs font-bold text-cyan-400 uppercase tracking-wider mb-6">
+                    {page.comparisonTable.subheading}
+                  </p>
+                )}
+                <div className="overflow-x-auto -mx-2 px-2">
+                  <table className="w-full text-left border-collapse min-w-[520px]">
+                    <thead>
+                      <tr className="border-b border-white/10">
+                        {page.comparisonTable.columns.map((col, cIdx) => (
+                          <th
+                            key={cIdx}
+                            className="py-3 px-3 text-[11px] font-black uppercase tracking-wider text-cyan-300 bg-white/[0.03]"
+                          >
+                            {col}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5 text-xs sm:text-sm">
+                      {page.comparisonTable.rows.map((row, rIdx) => (
+                        <tr key={rIdx} className="hover:bg-white/[0.02] transition-colors">
+                          {row.map((cell, cellIdx) => (
+                            <td
+                              key={cellIdx}
+                              className={`py-3.5 px-3 align-top ${
+                                cellIdx === 0 ? 'font-bold text-white' : 'text-slate-300'
+                              }`}
+                            >
+                              {cell}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            )}
+
             {page.sections.map((section, idx) => (
               <section
                 key={idx}
@@ -459,7 +571,7 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
               onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')}
               className="text-xs font-bold text-cyan-400 hover:text-white flex items-center gap-1 transition-colors cursor-pointer"
             >
-              <span>View All 15 Topics</span>
+              <span>View All {totalGuides} Topics</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </a>
           </div>
@@ -560,11 +672,25 @@ export default function SeoLandingPage({ page, onNavigate, onStartPlay }: SeoLan
               Topic Hub
             </a>
             <a
+              href="/play-auction-game"
+              onClick={(e) => handleLinkClick(e, '/play-auction-game')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Play Auction Game
+            </a>
+            <a
               href="/ipl-auction-game"
               onClick={(e) => handleLinkClick(e, '/ipl-auction-game')}
               className="hover:text-white transition-colors cursor-pointer"
             >
               IPL Auction Game
+            </a>
+            <a
+              href="/best-ipl-auction-game"
+              onClick={(e) => handleLinkClick(e, '/best-ipl-auction-game')}
+              className="hover:text-white transition-colors cursor-pointer"
+            >
+              Best IPL Game
             </a>
             <a
               href="/build-your-ipl-team"
