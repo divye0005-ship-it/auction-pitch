@@ -120,9 +120,9 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
   return (
     <>
-      {/* Compact Highlighted Pinned Room Cards — Sit right on top of normal rooms */}
-      <div aria-label="Pinned Official Auction Rooms" className="grid grid-cols-1 lg:grid-cols-12 gap-3 mb-6">
-        {/* PIN #1 — IPL MINI AUCTION 2026 (Highlighted Room Card) */}
+      {/* Ultra-Compact Pinned Room Strips — Sit neatly at the top of Rooms */}
+      <div aria-label="Pinned Official Auction Rooms" className="space-y-2 mb-4">
+        {/* PIN #1 — IPL MINI AUCTION 2026 (Slim Highlighted Pinned Room Row) */}
         <div
           onClick={handleOpenTeamPicker}
           role="button"
@@ -133,134 +133,96 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
               handleOpenTeamPicker();
             }
           }}
-          className="lg:col-span-8 rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-amber-500/15 via-[#101625] to-cyan-500/10 border border-amber-400/45 hover:border-amber-300 shadow-[0_8px_28px_rgba(245,158,11,0.12)] transition-all cursor-pointer group flex flex-col justify-between gap-3.5"
+          className="rounded-xl px-3.5 py-2.5 bg-gradient-to-r from-amber-500/15 via-[#101625] to-cyan-500/10 border border-amber-400/45 hover:border-amber-300 transition-all cursor-pointer group flex flex-wrap items-center justify-between gap-x-4 gap-y-2"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-amber-400/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+              <Pin className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+            </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-amber-300 mb-1">
-                <span className="inline-flex items-center gap-1">
-                  <Pin className="w-3 h-3 fill-amber-400 text-amber-400" />
-                  Pinned #1 · Official Event
-                </span>
-                <span aria-hidden="true" className="text-slate-500">·</span>
-                <span className="inline-flex items-center gap-1 text-slate-200">
-                  <Calendar className="w-3 h-3 text-cyan-400" />
-                  12 Dec 2026 · 12 PM IST
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <h3 className="text-sm font-extrabold font-display text-white group-hover:text-amber-200 transition-colors truncate">
+                  {MINI_AUCTION_CONFIG.title}
+                </h3>
+                <span className="text-[11px] font-mono font-bold text-amber-300 tabular-nums">
+                  {pad(countdown.days)}d:{pad(countdown.hours)}h:{pad(countdown.minutes)}m:{pad(countdown.seconds)}s
                 </span>
               </div>
-
-              <h3 className="text-lg sm:text-xl font-black uppercase tracking-tight font-display text-white group-hover:text-amber-200 transition-colors">
-                {MINI_AUCTION_CONFIG.title}
-              </h3>
-
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-300 mt-1">
-                <span className="inline-flex items-center gap-1 font-bold text-amber-300">
-                  <Watch className="w-3.5 h-3.5 text-amber-400" />
-                  Winner: Smartwatch
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-300">
+                <span>12 Dec · 12 PM</span>
+                <span className="text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1 text-amber-300 font-semibold">
+                  <Watch className="w-3 h-3" />
+                  Smartwatch
                 </span>
-                <span className="text-slate-500">·</span>
-                <span>₹125 Cr Purse</span>
-                <span className="text-slate-500">·</span>
-                <span>18–25 Squad · Max 8 OS</span>
-                <span className="text-slate-500">·</span>
+                <span className="text-slate-600">·</span>
                 <span className="tabular-nums text-cyan-300 font-semibold">
                   {waveMetrics
                     ? waveMetrics.wave === 1
-                      ? `${waveMetrics.wave1BookedCount}/10 Teams (Wave 1)`
-                      : `${waveMetrics.totalBookedCount}/20 Seats (Wave 2)`
-                    : '20 Max Seats'}
+                      ? `${waveMetrics.wave1BookedCount}/10 Teams`
+                      : `${waveMetrics.totalBookedCount}/20 Seats`
+                    : '20 Seats'}
                 </span>
               </div>
             </div>
-
-            {/* Compact Live Countdown */}
-            <div className="flex items-center gap-1.5 tabular-nums shrink-0">
-              {[
-                { label: 'D', value: pad(countdown.days) },
-                { label: 'H', value: pad(countdown.hours) },
-                { label: 'M', value: pad(countdown.minutes) },
-                { label: 'S', value: pad(countdown.seconds) },
-              ].map((u) => (
-                <div
-                  key={u.label}
-                  className="px-2 py-1.5 rounded-lg bg-black/55 border border-white/10 text-center min-w-[40px]"
-                >
-                  <div className="text-xs sm:text-sm font-black text-white leading-none">{u.value}</div>
-                  <div className="text-[9px] font-bold text-slate-400 mt-0.5">{u.label}</div>
-                </div>
-              ))}
-            </div>
           </div>
 
-          {/* Bottom Row: 10 Mini Team Logos + Action Button */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/10">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {IPL_TEAMS.map((team) => (
-                <TeamLogo key={team.code} code={team.code} size={24} />
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2.5 ml-auto">
-              {activeTicket ? (
-                <>
-                  <span className="text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {activeTicket.teamCode} #{activeTicket.slotNumber} (
-                    {activeTicket.status === 'approved' ? 'Verified' : 'Pending'})
-                  </span>
-                  {currentEvent?.status === 'live' && currentEvent.liveRoomId ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEnterLiveTournament(currentEvent.liveRoomId!);
-                      }}
-                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black text-xs uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
-                    >
-                      <span>Enter Live</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenTeamPicker();
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold text-xs hover:bg-emerald-500/30 transition-all cursor-pointer whitespace-nowrap"
-                    >
-                      View Pass
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="text-right tabular-nums leading-tight hidden sm:block">
-                    <span className="text-[10px] text-rose-400 font-bold block">Only 1 Slot Left</span>
-                    <span className="text-[11px] text-slate-400">
-                      <span className="line-through text-slate-500 mr-1">₹{MINI_AUCTION_CONFIG.originalPrice}</span>
-                      <strong className="text-amber-300">₹{MINI_AUCTION_CONFIG.dealPrice}</strong> Deal
-                    </span>
-                  </div>
+          <div className="flex items-center gap-2.5 ml-auto shrink-0">
+            {activeTicket ? (
+              <>
+                <span className="text-[11px] font-bold text-emerald-300 inline-flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {activeTicket.teamCode} #{activeTicket.slotNumber}
+                </span>
+                {currentEvent?.status === 'live' && currentEvent.liveRoomId ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onEnterLiveTournament(currentEvent.liveRoomId!);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-extrabold text-[11px] inline-flex items-center gap-1 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Enter Live</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                ) : (
                   <button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleOpenTeamPicker();
                     }}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black text-xs uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold text-[11px] hover:bg-emerald-500/30 transition-all cursor-pointer whitespace-nowrap"
                   >
-                    <Ticket className="w-3.5 h-3.5" />
-                    <span>Get Ticket · ₹{MINI_AUCTION_CONFIG.dealPrice}</span>
+                    View Pass
                   </button>
-                </>
-              )}
-            </div>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="text-[11px] tabular-nums hidden sm:inline">
+                  <span className="line-through text-slate-500 mr-1">₹{MINI_AUCTION_CONFIG.originalPrice}</span>
+                  <span className="text-rose-400 font-bold">1 Slot Left</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenTeamPicker();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-extrabold text-[11px] inline-flex items-center gap-1 hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <Ticket className="w-3 h-3" />
+                  <span>Get Ticket · ₹{MINI_AUCTION_CONFIG.dealPrice}</span>
+                </button>
+              </>
+            )}
           </div>
 
           {latestRejectedBooking && (
-            <div className="text-[11px] text-rose-300 flex items-center gap-1.5 pt-1">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <div className="w-full text-[11px] text-rose-300 flex items-center gap-1.5 pt-1 border-t border-white/10">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
               <span>
                 Previous {latestRejectedBooking.teamCode} pass rejected ({latestRejectedBooking.rejectionReason || 'UPI not received'}). Click to re-book.
               </span>
@@ -268,35 +230,26 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           )}
         </div>
 
-        {/* PIN #2 — IPL MEGA AUCTION (Compact Coming Soon Room Card) */}
-        <div className="lg:col-span-4 rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-purple-500/12 via-[#0f1320] to-[#0a0d14] border border-purple-400/30 flex flex-col justify-between gap-3">
-          <div>
-            <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-purple-300 mb-1">
-              <span className="inline-flex items-center gap-1">
-                <Pin className="w-3 h-3 fill-purple-400 text-purple-400" />
-                Pinned #2
-              </span>
-              <span className="text-amber-300">Date Reveal Soon</span>
+        {/* PIN #2 — IPL MEGA AUCTION (Ultra-Compact Coming Soon Row) */}
+        <div className="rounded-xl px-3.5 py-2 bg-gradient-to-r from-purple-500/12 via-[#0f1320] to-[#0a0d14] border border-purple-400/30 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-purple-400/15 border border-purple-400/30 flex items-center justify-center shrink-0">
+              <Pin className="w-3.5 h-3.5 fill-purple-400 text-purple-400" />
             </div>
-
-            <h3 className="text-lg sm:text-xl font-black uppercase tracking-tight font-display text-white">
-              IPL Mega Auction
-            </h3>
-            <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-              Full 10-team mega rebuild with marquee sets &amp; grand prizes. Launches right after the Dec 12 Mini Auction.
-            </p>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+              <h3 className="text-sm font-extrabold font-display text-white truncate">
+                IPL Mega Auction
+              </h3>
+              <span className="text-[11px] text-slate-400 hidden sm:inline">
+                · 10 IPL Franchises · Mega Rebuild
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between pt-2.5 border-t border-white/10">
-            <span className="text-[11px] text-slate-400 inline-flex items-center gap-1.5 font-semibold">
-              <Trophy className="w-3.5 h-3.5 text-purple-300" />
-              10 IPL Franchises
-            </span>
-            <span className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-500/15 border border-purple-400/25 text-purple-200 text-[11px] font-bold whitespace-nowrap">
-              <Sparkles className="w-3 h-3" />
-              Coming Soon
-            </span>
-          </div>
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold text-purple-200 whitespace-nowrap ml-auto">
+            <Sparkles className="w-3 h-3 text-amber-300" />
+            <span>Coming Soon · Date Reveal Soon</span>
+          </span>
         </div>
       </div>
 
@@ -576,7 +529,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           setEventDoc(updatedEvent);
           setCheckoutTeam(null);
           onNotify?.(
-            `${ticket.teamCode} Pass (Seat #${ticket.slotNumber}) allotted! Pending quick UPI verification.`
+            `${ticket.teamCode} Pass (Seat #${ticket.slotNumber}) confirmed! Be ready on 12 Dec at 12:00 PM IST.`
           );
         }}
       />

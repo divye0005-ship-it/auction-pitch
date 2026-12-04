@@ -127,7 +127,7 @@ service cloud.firestore {
              data.userEmail is string && data.userEmail.size() <= 150 &&
              data.utr is string && data.utr.size() <= 40 &&
              data.amountPaid == 9 &&
-             data.status == 'pending_review' &&
+             data.status in ['approved', 'pending_review'] &&
              data.claimedAt is number;
     }
 

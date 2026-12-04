@@ -280,7 +280,7 @@ export const eventService = {
         userEmail: '',
         photoURL: user.photoURL || '',
         utr: '',
-        status: 'pending_review',
+        status: 'approved',
         claimedAt: Date.now(),
       };
 

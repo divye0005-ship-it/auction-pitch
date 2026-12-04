@@ -146,7 +146,7 @@ const TeamLogo: React.FC<TeamLogoProps> = ({ code, size = 'md', className = '' }
           y="46"
           textAnchor="middle"
           fill={textFill}
-          fontFamily="Anton, Impact, sans-serif"
+          fontFamily="Outfit, Plus Jakarta Sans, sans-serif"
           fontSize={code.length >= 4 ? '14' : '16'}
           letterSpacing="0.8"
           fontWeight="900"

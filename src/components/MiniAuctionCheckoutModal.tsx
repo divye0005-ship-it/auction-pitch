@@ -1,5 +1,17 @@
-import React, { useState } from 'react';
-import { X, Copy, Check, Wallet, ShieldCheck, Watch, AlertCircle, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  X,
+  Copy,
+  Check,
+  Wallet,
+  ShieldCheck,
+  Watch,
+  AlertCircle,
+  ExternalLink,
+  CheckCircle2,
+  QrCode,
+  Smartphone,
+} from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
 import { IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import { eventService } from '../services/eventService';
@@ -24,19 +36,76 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
   onRequireLogin,
   onBooked,
 }) => {
+  const [step, setStep] = useState<'pay' | 'confirm'>('pay');
   const [copiedUpi, setCopiedUpi] = useState(false);
+  const [showQrOnMobile, setShowQrOnMobile] = useState(false);
+  const [returnedFromApp, setReturnedFromApp] = useState(false);
   const [utr, setUtr] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const leftForPaymentAtRef = useRef<number | null>(null);
+
+  // Reset modal state whenever opened for a team
+  useEffect(() => {
+    if (isOpen) {
+      setStep('pay');
+      setShowQrOnMobile(false);
+      setReturnedFromApp(false);
+      setUtr('');
+      setErrorMsg(null);
+      setSubmitting(false);
+      leftForPaymentAtRef.current = null;
+    }
+  }, [isOpen, teamCode, slotNumber]);
+
+  // Detect when user switches to GPay/PhonePe/Paytm and returns to the browser
+  useEffect(() => {
+    if (!isOpen || step !== 'confirm') return;
+    const handleVisibility = () => {
+      if (document.hidden) {
+        leftForPaymentAtRef.current = Date.now();
+      } else if (leftForPaymentAtRef.current) {
+        const elapsed = Date.now() - leftForPaymentAtRef.current;
+        if (elapsed >= 2000) {
+          setReturnedFromApp(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [isOpen, step]);
 
   if (!isOpen || !teamCode) return null;
 
   const team = IPL_TEAM_MAP[teamCode];
-  const upiDeepLink = `upi://pay?pa=${encodeURIComponent(
-    MINI_AUCTION_CONFIG.upiId
-  )}&pn=${encodeURIComponent(MINI_AUCTION_CONFIG.upiPayeeName)}&am=${
-    MINI_AUCTION_CONFIG.dealPrice
-  }&cu=INR&tn=${encodeURIComponent(`AuctionPitch Mini Auction ${teamCode} Seat ${slotNumber}`)}`;
+
+  const isAndroid =
+    typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
+  const isInIframe =
+    typeof window !== 'undefined' && window.self !== window.top;
+
+  const upiQuery = [
+    `pa=${encodeURIComponent(MINI_AUCTION_CONFIG.upiId)}`,
+    `pn=${encodeURIComponent(MINI_AUCTION_CONFIG.upiPayeeName)}`,
+    `am=${MINI_AUCTION_CONFIG.dealPrice}.00`,
+    `cu=INR`,
+    `tn=${encodeURIComponent(`IPL Mini Auction ${teamCode} Seat ${slotNumber}`)}`,
+  ].join('&');
+
+  const upiLinks = {
+    any: `upi://pay?${upiQuery}`,
+    gpay: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+      : `tez://upi/pay?${upiQuery}`,
+    phonepe: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.phonepe.app;end`
+      : `phonepe://pay?${upiQuery}`,
+    paytm: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=net.one97.paytm;end`
+      : `paytmmp://pay?${upiQuery}`,
+  };
+
+  const linkTarget = isInIframe ? '_blank' : undefined;
 
   const handleCopyUpi = async () => {
     try {
@@ -48,7 +117,16 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
     }
   };
 
-  const handleClaimTicket = async () => {
+  // Let the native <a href="upi://..."> navigate to the UPI app FIRST, then advance to confirm step
+  const handleUpiLinkClick = () => {
+    setErrorMsg(null);
+    leftForPaymentAtRef.current = Date.now();
+    window.setTimeout(() => {
+      setStep('confirm');
+    }, 600);
+  };
+
+  const handleConfirmPayment = async () => {
     if (!user) {
       onRequireLogin();
       return;
@@ -60,7 +138,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
       setUtr('');
       onBooked(event, ticket);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not allot ticket right now. Please try again.');
+      setErrorMsg(err?.message || 'Could not confirm your pass right now. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -87,7 +165,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
               <p className="text-[11px] font-semibold text-amber-400 tracking-wide">
                 {MINI_AUCTION_CONFIG.title} · {MINI_AUCTION_CONFIG.displayDateLabel}
               </p>
-              <h2 className="text-lg sm:text-xl font-black text-white truncate">
+              <h2 className="text-lg sm:text-xl font-extrabold text-white truncate font-display">
                 {team.name}
               </h2>
               <p className="text-xs text-slate-300">
@@ -117,7 +195,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                 <span className="text-sm font-bold text-slate-500 line-through">
                   ₹{MINI_AUCTION_CONFIG.originalPrice}
                 </span>
-                <span className="text-3xl font-black text-white">
+                <span className="text-3xl font-extrabold text-white font-display">
                   ₹{MINI_AUCTION_CONFIG.dealPrice}
                 </span>
                 <span className="text-xs font-semibold text-emerald-400">Save 82%</span>
@@ -134,109 +212,244 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
             </div>
           </div>
 
-          {/* QR Code & UPI ID */}
-          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 flex flex-col sm:flex-row items-center gap-5">
-            <div className="bg-white p-2.5 rounded-2xl shadow-lg shrink-0">
-              <img
-                src={MINI_AUCTION_CONFIG.upiQrImage}
-                alt="Google Pay UPI QR Code for Divye Lalwani (divye64@oksbi)"
-                className="w-36 h-36 sm:w-40 sm:h-40 object-contain rounded-lg"
-              />
-            </div>
-            <div className="flex-1 w-full space-y-3 text-center sm:text-left">
-              <div>
-                <p className="text-xs font-bold text-white">Step 1: Pay ₹{MINI_AUCTION_CONFIG.dealPrice} via any UPI App</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Scan QR with Google Pay, PhonePe, Paytm, or BHIM — or tap Pay below.
-                </p>
+          {step === 'pay' ? (
+            <div className="space-y-4">
+              {/* Primary Native Anchor Auto-Fill UPI Payment Link */}
+              {user ? (
+                <a
+                  href={upiLinks.any}
+                  target={linkTarget}
+                  rel={linkTarget ? 'noopener noreferrer' : undefined}
+                  onClick={handleUpiLinkClick}
+                  className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 active:scale-[0.99] text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg shadow-amber-500/20 no-underline"
+                >
+                  <Smartphone className="w-5 h-5" />
+                  <span>Pay ₹{MINI_AUCTION_CONFIG.dealPrice} Now (Opens UPI App)</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onRequireLogin}
+                  className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 active:scale-[0.99] text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
+                >
+                  <Smartphone className="w-5 h-5" />
+                  <span>Sign In to Pay ₹{MINI_AUCTION_CONFIG.dealPrice}</span>
+                </button>
+              )}
+
+              {/* Direct Native App Launchers with ₹9 Auto-Filled */}
+              {user && (
+                <div className="grid grid-cols-3 gap-2">
+                  <a
+                    href={upiLinks.gpay}
+                    target={linkTarget}
+                    rel={linkTarget ? 'noopener noreferrer' : undefined}
+                    onClick={handleUpiLinkClick}
+                    className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
+                  >
+                    Google Pay · ₹9
+                  </a>
+                  <a
+                    href={upiLinks.phonepe}
+                    target={linkTarget}
+                    rel={linkTarget ? 'noopener noreferrer' : undefined}
+                    onClick={handleUpiLinkClick}
+                    className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
+                  >
+                    PhonePe · ₹9
+                  </a>
+                  <a
+                    href={upiLinks.paytm}
+                    target={linkTarget}
+                    rel={linkTarget ? 'noopener noreferrer' : undefined}
+                    onClick={handleUpiLinkClick}
+                    className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
+                  >
+                    Paytm · ₹9
+                  </a>
+                </div>
+              )}
+
+              {/* Desktop / Scan QR Section */}
+              <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
+                    <QrCode className="w-4 h-4 text-cyan-400" />
+                    On Laptop / Or Scan UPI QR Code
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowQrOnMobile((v) => !v)}
+                    className="text-[11px] font-bold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                  >
+                    {showQrOnMobile ? 'Hide QR' : 'Show QR'}
+                  </button>
+                </div>
+
+                {(showQrOnMobile || (typeof window !== 'undefined' && window.innerWidth >= 640)) && (
+                  <div className="flex flex-col sm:flex-row items-center gap-4 pt-1">
+                    <div className="bg-white p-2 rounded-2xl shadow-lg shrink-0">
+                      <img
+                        src={MINI_AUCTION_CONFIG.upiQrImage}
+                        alt="Google Pay UPI QR Code for Divye Lalwani (divye64@oksbi)"
+                        className="w-36 h-36 object-contain rounded-lg"
+                      />
+                    </div>
+                    <div className="flex-1 w-full space-y-2.5 text-center sm:text-left">
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        Scan with any UPI app and pay <strong className="text-amber-300">₹{MINI_AUCTION_CONFIG.dealPrice}</strong> to{' '}
+                        <strong className="text-white">{MINI_AUCTION_CONFIG.upiPayeeName}</strong>.
+                      </p>
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/50 border border-white/10">
+                        <span className="font-mono text-xs font-bold text-amber-400 truncate">
+                          {MINI_AUCTION_CONFIG.upiId}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyUpi}
+                          className="px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 text-xs font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          {copiedUpi ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user) {
+                            onRequireLogin();
+                            return;
+                          }
+                          setStep('confirm');
+                        }}
+                        className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition-colors cursor-pointer"
+                      >
+                        Already Scanned &amp; Paid ₹9? Continue →
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-black/50 border border-white/10">
-                <div className="text-left min-w-0">
-                  <span className="block text-[10px] text-slate-400">UPI ID</span>
-                  <span className="font-mono text-xs sm:text-sm font-bold text-amber-400 truncate block">
-                    {MINI_AUCTION_CONFIG.upiId}
-                  </span>
+              <p className="text-[11px] text-slate-400 flex items-start gap-1.5 leading-relaxed">
+                <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+                <span>
+                  On mobile phones, tapping Pay opens your UPI app directly with ₹9 pre-filled to <strong className="text-slate-200">{MINI_AUCTION_CONFIG.upiId}</strong>. On PC/laptop, scan the QR code above.
+                </span>
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Step 2: Payment App Opened Confirmation */}
+              <div
+                className={`p-4 rounded-2xl border flex items-start gap-3 text-xs ${
+                  returnedFromApp
+                    ? 'bg-emerald-500/10 border-emerald-400/35 text-emerald-200'
+                    : 'bg-cyan-500/10 border-cyan-400/30 text-cyan-100'
+                }`}
+              >
+                {returnedFromApp ? (
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                ) : (
+                  <Wallet className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1">
+                  <p className="font-bold text-white text-sm">
+                    {returnedFromApp
+                      ? 'Welcome back! Ready to unlock your pass?'
+                      : `Complete ₹${MINI_AUCTION_CONFIG.dealPrice} in your UPI App`}
+                  </p>
+                  <p className="text-slate-300 leading-relaxed">
+                    Pay <strong className="text-amber-300">₹{MINI_AUCTION_CONFIG.dealPrice}</strong> to{' '}
+                    <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>. Once paid, tap confirm below to lock your{' '}
+                    <strong className="text-white">{teamCode}</strong> seat immediately.
+                  </p>
                 </div>
+              </div>
+
+              {/* Quick Re-Open UPI App Native Links + Copy UPI */}
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href={upiLinks.any}
+                  target={linkTarget}
+                  rel={linkTarget ? 'noopener noreferrer' : undefined}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer no-underline"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Open UPI App (₹9)</span>
+                </a>
                 <button
                   type="button"
                   onClick={handleCopyUpi}
-                  className="px-3 py-1.5 rounded-lg bg-amber-400/15 hover:bg-amber-400/25 text-amber-300 text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  className="py-2.5 px-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-amber-300 inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {copiedUpi ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
-                    </>
-                  )}
+                  {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUpi ? 'Copied UPI' : MINI_AUCTION_CONFIG.upiId}</span>
                 </button>
               </div>
 
-              <a
-                href={upiDeepLink}
-                className="w-full py-2.5 px-4 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
-              >
-                <Wallet className="w-4 h-4 text-amber-400" />
-                <span>Open UPI App to Pay ₹{MINI_AUCTION_CONFIG.dealPrice}</span>
-              </a>
-            </div>
-          </div>
-
-          {/* Step 2: Optional UTR + Claim Pass */}
-          <div className="space-y-3">
-            <div>
-              <label
-                htmlFor="mini-auction-utr"
-                className="block text-xs font-bold text-slate-200 mb-1.5"
-              >
-                Step 2: Enter UPI Reference / UTR ID (Optional — Faster Approval)
-              </label>
-              <input
-                id="mini-auction-utr"
-                type="text"
-                value={utr}
-                onChange={(e) => setUtr(e.target.value)}
-                placeholder="e.g. 434512987654 or your GPay sender name"
-                maxLength={40}
-                className="w-full px-4 py-3 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-sm text-white placeholder:text-slate-500"
-              />
-            </div>
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-semibold flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
+              {/* Optional UTR / Sender Name */}
+              <div>
+                <label
+                  htmlFor="mini-auction-utr"
+                  className="block text-xs font-bold text-slate-200 mb-1.5"
+                >
+                  UPI Reference / UTR or Sender Name (Optional)
+                </label>
+                <input
+                  id="mini-auction-utr"
+                  type="text"
+                  value={utr}
+                  onChange={(e) => setUtr(e.target.value)}
+                  placeholder="e.g. 434512987654 or your GPay name"
+                  maxLength={40}
+                  className="w-full px-4 py-3 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-sm text-white placeholder:text-slate-500"
+                />
               </div>
-            )}
 
-            <button
-              type="button"
-              onClick={handleClaimTicket}
-              disabled={submitting}
-              className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 disabled:opacity-60 text-black font-black text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>
-                {submitting
-                  ? 'Allotting Your Franchise Pass...'
-                  : user
-                    ? `Pay ₹${MINI_AUCTION_CONFIG.dealPrice} & Allot ${teamCode} Pass`
-                    : `Sign In to Book ${teamCode} Pass (₹${MINI_AUCTION_CONFIG.dealPrice})`}
-              </span>
-            </button>
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
 
-            <p className="text-[11px] text-slate-400 flex items-start gap-1.5 leading-relaxed">
-              <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-              <span>
-                Your {teamCode} pass is allotted immediately and queued for quick admin UPI verification. Unpaid claims are cancelled and released back to the auction pool.
-              </span>
-            </p>
-          </div>
+              <button
+                type="button"
+                onClick={handleConfirmPayment}
+                disabled={submitting}
+                className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 disabled:opacity-60 text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {submitting
+                    ? `Confirming ${teamCode} Pass...`
+                    : `I Have Paid ₹${MINI_AUCTION_CONFIG.dealPrice} — Confirm ${teamCode} Pass`}
+                </span>
+              </button>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setStep('pay')}
+                  className="text-slate-400 hover:text-white font-semibold cursor-pointer"
+                >
+                  ← Back to QR / UPI Apps
+                </button>
+                <span>Unpaid claims are rejected by admin</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

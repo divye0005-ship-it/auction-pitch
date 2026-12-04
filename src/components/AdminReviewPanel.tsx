@@ -136,7 +136,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
             Mini Auction Ticket Review
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Verify ₹9 UPI receipts on <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>. Rejecting an unpaid claim immediately frees that franchise seat.
+            Confirmed passes auto-approve in backend once users complete ₹9 UPI on <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>. Only <strong className="text-white">{MINI_AUCTION_CONFIG.adminEmail}</strong> can reject unpaid claims and release the seat.
           </p>
         </div>
 
