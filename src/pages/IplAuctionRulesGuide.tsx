@@ -8,7 +8,7 @@ export default function IplAuctionRulesGuide() {
         "@type": "WebPage",
         "name": "IPL Auction Game Rules & Purse Management Guide",
         "description": "Master the rules of the IPL auction game. Learn essential purse management strategies, bidding increments, and squad building constraints to win your draft.",
-        "url": "https://auction-pitch.vercel.app/ipl-auction-game-rules-purse-management-guide"
+        "url": "https://auctionpitch.vercel.app/ipl-auction-game-rules-purse-management-guide"
       },
       {
         "@type": "FAQPage",
@@ -59,7 +59,7 @@ export default function IplAuctionRulesGuide() {
             Success in the auction room isn't just about knowing the players—it's about understanding the mechanics. Master the rules and learn how to stretch every credit.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-yellow-500 to-amber-600 hover:from-yellow-400 hover:to-amber-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all transform hover:scale-105">
               Put the Rules into Practice
             </a>
           </div>
@@ -107,7 +107,7 @@ export default function IplAuctionRulesGuide() {
             Now that you understand the rules and have a solid strategy for managing your purse, you are no longer a rookie. You are ready to sit at the big table. Create a room, invite your friends, and show them how a real franchise is built.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-yellow-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-yellow-400 font-bold hover:underline text-xl">
               Start Your First Auction Now
             </a>
           </p>

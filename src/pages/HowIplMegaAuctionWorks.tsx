@@ -8,7 +8,7 @@ export default function HowIplMegaAuctionWorks() {
         "@type": "WebPage",
         "name": "How IPL Mega Auction Works | Complete Guide & Rules",
         "description": "Learn exactly how the IPL mega auction works. Understand retention rules, purse limits, RTM cards, and bidding strategies in our comprehensive guide.",
-        "url": "https://auction-pitch.vercel.app/how-ipl-mega-auction-works"
+        "url": "https://auctionpitch.vercel.app/how-ipl-mega-auction-works"
       },
       {
         "@type": "FAQPage",
@@ -67,7 +67,7 @@ export default function HowIplMegaAuctionWorks() {
             From player retentions to the final hammer drop, discover the mechanics, rules, and intense strategies that define the biggest cricketing marketplace in the world.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all transform hover:scale-105">
               Experience it Live (Free Simulator)
             </a>
           </div>

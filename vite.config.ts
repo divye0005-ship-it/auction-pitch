@@ -6,8 +6,10 @@ import {prerenderSeoRoutesPlugin} from './src/seo/prerenderSeoPlugin';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const adSenseClientId = env.VITE_ADSENSE_CLIENT_ID || process.env.VITE_ADSENSE_CLIENT_ID || '';
+
   return {
-    plugins: [react(), tailwindcss(), prerenderSeoRoutesPlugin()],
+    plugins: [react(), tailwindcss(), prerenderSeoRoutesPlugin(adSenseClientId)],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
@@ -16,9 +18,20 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
+            motion: ['motion'],
+            icons: ['lucide-react'],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
     },
   };

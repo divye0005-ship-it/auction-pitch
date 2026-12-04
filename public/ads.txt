@@ -1,0 +1,5 @@
+# Auction Pitch ads.txt
+# When you configure VITE_ADSENSE_CLIENT_ID (e.g. ca-pub-1234567890123456) in Vercel
+# environment variables, the production build automatically generates your live
+# Google AdSense publisher line in dist/ads.txt:
+# google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0

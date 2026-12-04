@@ -14,16 +14,14 @@ const Leaderboard: React.FC<LeaderboardProps> = ({ onBack, currentUser, currentU
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState<number>(Date.now());
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
-  const cooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const cooldownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchLeaderboardData = async (force = false) => {
     try {
       if (force) setRefreshing(true);
       const data = await dbService.getLeaderboard(force);
       setUsers(data);
-      setLastRefreshedAt(Date.now());
     } catch (error) {
       console.error('Leaderboard fetch error:', error);
     } finally {

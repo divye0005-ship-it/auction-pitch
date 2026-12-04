@@ -38,11 +38,20 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const [timeLeft, setTimeLeft] = useState(room.revealTimer);
   const [bidPulse, setBidPulse] = useState(false);
   const [showSquads, setShowSquads] = useState(false);
+  const [bidNotice, setBidNotice] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const botTimeoutsRef = useRef<NodeJS.Timeout[]>([]);
+  const bidNoticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const botTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const currentPlayerIdRef = useRef(room.currentPlayerId);
+  const roomTimerEndRef = useRef(room.timerEnd);
+  roomTimerEndRef.current = room.timerEnd;
+
+  const showBidNotice = React.useCallback((msg: string) => {
+    setBidNotice(msg);
+    if (bidNoticeTimeoutRef.current) clearTimeout(bidNoticeTimeoutRef.current);
+    bidNoticeTimeoutRef.current = setTimeout(() => setBidNotice(null), 2600);
+  }, []);
 
   // Optimization: Create a player lookup map for O(1) access
   const playerMap = React.useMemo(() => {
@@ -75,6 +84,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       window.speechSynthesis.onvoiceschanged = loadVoices;
     }
     return () => {
+      if (bidNoticeTimeoutRef.current) clearTimeout(bidNoticeTimeoutRef.current);
       botTimeoutsRef.current.forEach(t => clearTimeout(t));
       botTimeoutsRef.current = [];
       if (window.speechSynthesis) {
@@ -297,14 +307,14 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     
     const mySquad = room.squads[user.uid] || [];
     if (mySquad.length >= 25) {
-      alert("Maximum squad size (25) reached!");
+      showBidNotice("Maximum squad size (25) reached!");
       return;
     }
 
     const nextBid = getNextBidAmount(currentBid, currentPlayer.basePrice);
 
     if (myPurse < nextBid) {
-      alert("Not enough purse!");
+      showBidNotice("Not enough purse remaining for this bid!");
       return;
     }
 
@@ -331,9 +341,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('Auction already ended') || msg.includes('No player being auctioned')) {
-        console.log("Bid was too late or player sold:", msg);
+        // Bid arrived right after gavel fell
       } else if (msg.includes('Insufficient funds')) {
-        alert("Not enough purse!");
+        showBidNotice("Not enough purse remaining for this bid!");
       } else {
         console.error("Bid failed:", error);
       }
@@ -398,8 +408,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         const cBidderId = currentBidderIdRef.current;
 
         // Never bid if timer expired, auction ending, or no active player
-        if (tLeft <= 0 || isEndingRef.current || isEnding || !room.currentPlayerId) return;
-        if (room.timerEnd && Date.now() >= room.timerEnd) return;
+        if (tLeft <= 0 || isEndingRef.current || isEnding || !currentPlayerIdRef.current) return;
+        const latestTimerEnd = roomTimerEndRef.current;
+        if (latestTimerEnd && Date.now() >= latestTimerEnd) return;
 
         // Candidate selection: Find the bot with the highest bidding motivation
         let bestCandidate: { bot: any; nextBid: number; probability: number; delay: number } | null = null;
@@ -458,21 +469,22 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
 
         if (bestCandidate && Math.random() < bestCandidate.probability) {
           const { bot, nextBid, delay } = bestCandidate;
-          const timeUntilEnd = (room.timerEnd || 0) - Date.now();
+          const timeUntilEnd = (roomTimerEndRef.current || 0) - Date.now();
           if (timeUntilEnd <= 400 || delay >= timeUntilEnd) return;
 
           const timerId = setTimeout(() => {
+            const freshTimerEnd = roomTimerEndRef.current;
             if (
               roomPursesRef.current[bot.uid] >= nextBid && 
               currentBidRef.current === cBid && 
               currentPlayerIdRef.current === currentPlayer.playerId &&
               !isEndingRef.current &&
               timeLeftRef.current > 0 &&
-              (!room.timerEnd || Date.now() < room.timerEnd)
+              (!freshTimerEnd || Date.now() < freshTimerEnd)
             ) {
               botBidsCountRef.current[bot.uid] = (botBidsCountRef.current[bot.uid] || 0) + 1;
               dbService.bidOnPlayer(room.roomId, bot.uid, nextBid, room.revealTimer, currentPlayer.basePrice)
-                .catch(err => console.log("Bot bid failed:", err.message));
+                .catch(() => {});
             }
           }, delay);
           botTimeoutsRef.current.push(timerId);
@@ -496,6 +508,20 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[200%] aspect-square bg-gradient-to-b from-cyan-500/20 to-transparent rounded-full blur-[120px]"></div>
         <div className="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-green-500/10 to-transparent"></div>
       </div>
+
+      {/* Non-Blocking Bid Validation Toast */}
+      <AnimatePresence>
+        {bidNotice && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] px-5 py-3 rounded-2xl bg-red-500/95 text-white text-xs font-black uppercase tracking-wider shadow-2xl border border-red-300/30"
+          >
+            {bidNotice}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 h-full relative z-10">
         

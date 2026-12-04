@@ -8,7 +8,7 @@ export default function IplAuctionGameFriends() {
         "@type": "WebPage",
         "name": "IPL Auction Game for Friends | Multiplayer Cricket Draft",
         "description": "Host a private IPL auction game with your friends online. Bid on players, manage your budget, and see who builds the best T20 cricket squad in real-time.",
-        "url": "https://auction-pitch.vercel.app/ipl-auction-game-for-friends"
+        "url": "https://auctionpitch.vercel.app/ipl-auction-game-for-friends"
       },
       {
         "@type": "FAQPage",
@@ -67,7 +67,7 @@ export default function IplAuctionGameFriends() {
             Settle the ultimate debate: who among your friend group is the best cricket manager? Host a live, real-time multiplayer IPL mock auction online.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-400 hover:to-pink-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(168,85,247,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-400 hover:to-pink-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(168,85,247,0.4)] transition-all transform hover:scale-105">
               Create a Private Room Now
             </a>
           </div>
@@ -114,7 +114,7 @@ export default function IplAuctionGameFriends() {
             At the end of the auction, the platform will automatically evaluate all squads and generate a leaderboard. It calculates team strength based on player ratings, balance, and auction value. Only one friend can walk away with the title of the ultimate cricket strategist.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-purple-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-purple-400 font-bold hover:underline text-xl">
               Gather Your Squad and Start Bidding
             </a>
           </p>

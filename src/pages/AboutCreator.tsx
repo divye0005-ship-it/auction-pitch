@@ -11,7 +11,7 @@ export default function AboutCreator() {
       "addressLocality": "New Delhi",
       "addressCountry": "India"
     },
-    "url": "https://auction-pitch.vercel.app/about",
+    "url": "https://auctionpitch.vercel.app/about",
     "sameAs": [
       "https://www.linkedin.com/in/divyelalwani"
     ],

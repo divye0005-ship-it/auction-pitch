@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { User, Zap, Target, TrendingUp, Trophy, CheckCircle, XCircle } from 'lucide-react';
+import { Zap, Target, TrendingUp, Trophy, CheckCircle, XCircle } from 'lucide-react';
 import { Player } from '../types';
 
 export interface SoldStatus {

@@ -8,7 +8,7 @@ export default function CricketManagerGameOnline() {
         "@type": "WebPage",
         "name": "Cricket Manager Game Online | Build Your Dream T20 Squad",
         "description": "Step into the shoes of a franchise owner. Our online cricket manager game focuses on the most exciting part of the sport: the high-stakes player auction.",
-        "url": "https://auction-pitch.vercel.app/cricket-manager-game-online"
+        "url": "https://auctionpitch.vercel.app/cricket-manager-game-online"
       },
       {
         "@type": "FAQPage",
@@ -59,7 +59,7 @@ export default function CricketManagerGameOnline() {
             Forget swinging the bat. True championships are built in the boardroom. Put your strategic mind to the test in the ultimate online cricket management simulator.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(225,29,72,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(225,29,72,0.4)] transition-all transform hover:scale-105">
               Assume Your Role as Manager
             </a>
           </div>
@@ -102,7 +102,7 @@ export default function CricketManagerGameOnline() {
             Take off your fan jersey and put on your suit. It is time to make the hard financial decisions that build dynasties. Create a room, invite your friends, or test your mettle against our AI.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-rose-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-rose-400 font-bold hover:underline text-xl">
               Start Your Management Career Today
             </a>
           </p>

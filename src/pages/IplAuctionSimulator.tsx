@@ -8,7 +8,7 @@ export default function IplAuctionSimulator() {
         "@type": "WebPage",
         "name": "IPL Auction Simulator | Free Online Cricket Auction Game",
         "description": "Experience the thrill of the IPL mega auction with Auction Pitch, the ultimate free AI-powered IPL auction simulator. Build your dream team today!",
-        "url": "https://auction-pitch.vercel.app/ipl-auction-simulator"
+        "url": "https://auctionpitch.vercel.app/ipl-auction-simulator"
       },
       {
         "@type": "FAQPage",
@@ -67,7 +67,7 @@ export default function IplAuctionSimulator() {
             Step into the shoes of a franchise owner with the most realistic, AI-powered online cricket auction game. Build your dream T20 squad, manage your purse, and outsmart the competition.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(0,242,255,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(0,242,255,0.4)] transition-all transform hover:scale-105">
               Start Auction Free
             </a>
           </div>
@@ -118,7 +118,7 @@ export default function IplAuctionSimulator() {
             The stage is set, the players are waiting, and the auctioneer is ready. It is time to step up and show the world your team-building skills. Whether you are practicing for your fantasy league draft or just looking for a fun way to engage with the sport you love, Auction Pitch is your go-to destination.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-cyan-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-cyan-400 font-bold hover:underline text-xl">
               Launch the IPL Auction Simulator Now
             </a>
           </p>

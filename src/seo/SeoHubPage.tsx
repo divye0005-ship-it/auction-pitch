@@ -1,27 +1,31 @@
 import React, { useState } from 'react';
 import { SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
+import AdUnit from '../components/AdUnit';
+import { ADSENSE_SLOTS } from '../lib/adsense';
 import {
   Layers,
   Search,
   Play,
   ChevronRight,
-  Sparkles,
-  BookOpen,
   Trophy,
   Users,
   Wallet,
-  ArrowRight,
   Home,
-  CheckCircle2,
+  Cookie,
 } from 'lucide-react';
 
 interface SeoHubPageProps {
   onNavigate: (path: string) => void;
   onStartPlay?: () => void;
+  onOpenCookieSettings?: () => void;
 }
 
-export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps) {
+export default function SeoHubPage({
+  onNavigate,
+  onStartPlay,
+  onOpenCookieSettings,
+}: SeoHubPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
 
@@ -267,6 +271,9 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
           )}
         </section>
 
+        {/* Policy-Safe Hub Ad Slot (renders only when AdSense is configured + consented) */}
+        <AdUnit slot={ADSENSE_SLOTS.hub} format="horizontal" />
+
         {/* Categories Overview Section */}
         <section className="mb-20 space-y-12">
           <div className="text-center max-w-2xl mx-auto">
@@ -383,9 +390,38 @@ export default function SeoHubPage({ onNavigate, onStartPlay }: SeoHubPageProps)
             </a>
           </div>
 
-          <p className="text-[10px] text-slate-600">
-            Independent fan game. Not affiliated with BCCI/IPL.
-          </p>
+          <div className="flex flex-col items-center md:items-end gap-2">
+            <div className="flex flex-wrap items-center justify-center md:justify-end gap-4 text-[11px] font-bold text-slate-400">
+              <a href="/about" onClick={(e) => handleLinkClick(e, '/about')} className="hover:text-white transition-colors">
+                About
+              </a>
+              <a href="/privacy-policy" onClick={(e) => handleLinkClick(e, '/privacy-policy')} className="hover:text-white transition-colors">
+                Privacy Policy
+              </a>
+              <a href="/terms-of-service" onClick={(e) => handleLinkClick(e, '/terms-of-service')} className="hover:text-white transition-colors">
+                Terms
+              </a>
+              <a href="/disclaimer" onClick={(e) => handleLinkClick(e, '/disclaimer')} className="hover:text-white transition-colors">
+                Disclaimer
+              </a>
+              <a href="/contact" onClick={(e) => handleLinkClick(e, '/contact')} className="hover:text-white transition-colors">
+                Contact
+              </a>
+              {onOpenCookieSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenCookieSettings}
+                  className="inline-flex items-center gap-1 hover:text-cyan-400 transition-colors cursor-pointer"
+                >
+                  <Cookie className="w-3 h-3" />
+                  <span>Cookie Settings</span>
+                </button>
+              )}
+            </div>
+            <p className="text-[10px] text-slate-600">
+              Independent fan game using virtual currency only. Not affiliated with BCCI/IPL.
+            </p>
+          </div>
         </div>
       </footer>
     </div>

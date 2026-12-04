@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, auth, googleProvider, signInWithPopup, signOut, onAuthStateChanged, signInAnonymously } from './firebase';
 import { collection, query, where, getDocs, onSnapshot, limit } from 'firebase/firestore';
@@ -7,19 +7,24 @@ import { IPL_PLAYERS } from './services/playerData';
 import { UserProfile, Room, Player } from './types';
 import RoomLobby from './components/RoomLobby';
 import AuctionGameplay from './components/AuctionGameplay';
-import ResultsScreen from './components/ResultsScreen';
 import ChatPanel from './components/ChatPanel';
-import Leaderboard from './components/Leaderboard';
-import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers } from 'lucide-react';
-import HowIplMegaAuctionWorks from './pages/HowIplMegaAuctionWorks';
-import IplAuctionRulesGuide from './pages/IplAuctionRulesGuide';
-import IplAuctionGameFriends from './pages/IplAuctionGameFriends';
-import CricketManagerGameOnline from './pages/CricketManagerGameOnline';
-import AboutCreator from './pages/AboutCreator';
+import CookieConsentBanner from './components/CookieConsentBanner';
+import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers, Cookie } from 'lucide-react';
 import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
-import SeoLandingPage from './seo/SeoLandingPage';
-import SeoHubPage from './seo/SeoHubPage';
+import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
+
+// Route & modal code splitting for faster initial page load and Core Web Vitals
+const ResultsScreen = lazy(() => import('./components/ResultsScreen'));
+const Leaderboard = lazy(() => import('./components/Leaderboard'));
+const SeoLandingPage = lazy(() => import('./seo/SeoLandingPage'));
+const SeoHubPage = lazy(() => import('./seo/SeoHubPage'));
+const LegalPage = lazy(() => import('./seo/LegalPage'));
+const HowIplMegaAuctionWorks = lazy(() => import('./pages/HowIplMegaAuctionWorks'));
+const IplAuctionRulesGuide = lazy(() => import('./pages/IplAuctionRulesGuide'));
+const IplAuctionGameFriends = lazy(() => import('./pages/IplAuctionGameFriends'));
+const CricketManagerGameOnline = lazy(() => import('./pages/CricketManagerGameOnline'));
+const AboutCreator = lazy(() => import('./pages/AboutCreator'));
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -42,6 +47,15 @@ export default function App() {
   const [copiedUpi, setCopiedUpi] = useState(false);
   const [selectedTipAmount, setSelectedTipAmount] = useState<number>(50);
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
+  const [showCookieSettings, setShowCookieSettings] = useState(false);
+  const [appToast, setAppToast] = useState<string | null>(null);
+  const appToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setAppToast(msg);
+    if (appToastTimeoutRef.current) clearTimeout(appToastTimeoutRef.current);
+    appToastTimeoutRef.current = setTimeout(() => setAppToast(null), 3500);
+  };
 
   // Client-Side Routing for SEO Landing Pages and Hub
   const [currentPath, setCurrentPath] = useState<string>(() => {
@@ -142,7 +156,7 @@ export default function App() {
   const handleUpdateProfile = async () => {
     if (!user || isSavingProfile) return;
     if (!editName.trim()) {
-      alert("Username cannot be empty!");
+      showToast("Username cannot be empty!");
       return;
     }
 
@@ -150,7 +164,7 @@ export default function App() {
     try {
       const isUnique = await dbService.isUsernameUnique(editName, user.uid);
       if (!isUnique) {
-        alert("This username is already taken. Please choose another one.");
+        showToast("This username is already taken. Please choose another one.");
         return;
       }
 
@@ -165,9 +179,10 @@ export default function App() {
         photoURL: editPhoto || user.photoURL
       });
       setIsEditingProfile(false);
+      showToast("Profile updated!");
     } catch (error) {
       console.error("Failed to update profile:", error);
-      alert("Failed to update profile. Please try again.");
+      showToast("Failed to update profile. Please try again.");
     } finally {
       setIsSavingProfile(false);
     }
@@ -379,7 +394,7 @@ export default function App() {
 
   const handleGuestLogin = async () => {
     if (guestGamePlayed) {
-      alert("You have already played your free guest game. Please sign in with Google to continue playing!");
+      showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
       return;
     }
     setLoginError(null);
@@ -411,7 +426,7 @@ export default function App() {
       setDeletingRoomId(null);
     } catch (error) {
       console.error("Failed to delete room:", error);
-      alert("Failed to delete room.");
+      showToast("Failed to delete room.");
       setDeletingRoomId(null);
     }
   };
@@ -437,7 +452,7 @@ export default function App() {
   const handleCreateRoom = async () => {
     if (!user || isCreating) return;
     if (user.role === 'guest' && guestGamePlayed) {
-      alert("You have already played your free guest game. Please sign in with Google to continue playing!");
+      showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
       return;
     }
     setIsCreating(true);
@@ -467,7 +482,7 @@ export default function App() {
       setRoom(newRoom);
     } catch (error) {
       console.error('Failed to create room:', error);
-      alert('Failed to create room. Please try again.');
+      showToast('Failed to create room. Please try again.');
     } finally {
       setIsCreating(false);
     }
@@ -476,7 +491,7 @@ export default function App() {
   const handlePlaySolo = async () => {
     if (!user || isCreating) return;
     if (user.role === 'guest' && guestGamePlayed) {
-      alert("You have already played your free guest game. Please sign in with Google to continue playing!");
+      showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
       return;
     }
     setIsCreating(true);
@@ -518,7 +533,7 @@ export default function App() {
       setRoom(newRoom);
     } catch (error) {
       console.error('Failed to start solo game:', error);
-      alert('Failed to start solo game. Please try again.');
+      showToast('Failed to start solo game. Please try again.');
     } finally {
       setIsCreating(false);
     }
@@ -527,12 +542,12 @@ export default function App() {
   const handleJoinRoomById = async (id: string) => {
     if (!user) return;
     if (user.role === 'guest' && guestGamePlayed) {
-      alert("You have already played your free guest game. Please sign in with Google to continue playing!");
+      showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
       return;
     }
     const existingRoom = await dbService.getRoom(id.toUpperCase());
     if (!existingRoom) {
-      alert("Room not found!");
+      showToast("Room not found! Check the 6-character room code.");
       return;
     }
     const playersArr = Object.values(existingRoom.players);
@@ -544,7 +559,7 @@ export default function App() {
     }
 
     if (playersArr.length >= existingRoom.playersCount) {
-      alert("Room is full!");
+      showToast("Room is full!");
       return;
     }
 
@@ -597,6 +612,33 @@ export default function App() {
     }
   }, [room?.terminateVotes, room?.players, room?.status, room?.roomId]);
 
+  const routeFallback = (
+    <div className="min-h-screen bg-[#07090e] flex items-center justify-center">
+      <div className="w-12 h-12 border-4 border-cyan-500 border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+
+  // Render Trust & Legal Pages immediately (/about, /privacy-policy, /terms-of-service, /contact, /disclaimer)
+  if (LEGAL_PAGES[currentPath]) {
+    return (
+      <div className={isDarkMode ? 'bg-[#07090e] text-white' : 'bg-slate-50 text-slate-900'}>
+        <Suspense fallback={routeFallback}>
+          <LegalPage
+            page={LEGAL_PAGES[currentPath]}
+            onNavigate={navigateTo}
+            onStartPlay={() => navigateTo('/')}
+            onOpenCookieSettings={() => setShowCookieSettings(true)}
+          />
+        </Suspense>
+        <CookieConsentBanner
+          forceOpen={showCookieSettings}
+          onCloseForceOpen={() => setShowCookieSettings(false)}
+          onNavigate={navigateTo}
+        />
+      </div>
+    );
+  }
+
   // Render Master SEO Hub immediately (never block SEO pages behind auth loading spinner)
   if (currentPath === '/cricket-auction-hub') {
     return (
@@ -612,7 +654,18 @@ export default function App() {
             </button>
           </div>
         )}
-        <SeoHubPage onNavigate={navigateTo} onStartPlay={() => navigateTo('/')} />
+        <Suspense fallback={routeFallback}>
+          <SeoHubPage
+            onNavigate={navigateTo}
+            onStartPlay={() => navigateTo('/')}
+            onOpenCookieSettings={() => setShowCookieSettings(true)}
+          />
+        </Suspense>
+        <CookieConsentBanner
+          forceOpen={showCookieSettings}
+          onCloseForceOpen={() => setShowCookieSettings(false)}
+          onNavigate={navigateTo}
+        />
       </div>
     );
   }
@@ -632,10 +685,18 @@ export default function App() {
             </button>
           </div>
         )}
-        <SeoLandingPage
-          page={SEO_PAGES[currentPath]}
+        <Suspense fallback={routeFallback}>
+          <SeoLandingPage
+            page={SEO_PAGES[currentPath]}
+            onNavigate={navigateTo}
+            onStartPlay={() => navigateTo('/')}
+            onOpenCookieSettings={() => setShowCookieSettings(true)}
+          />
+        </Suspense>
+        <CookieConsentBanner
+          forceOpen={showCookieSettings}
+          onCloseForceOpen={() => setShowCookieSettings(false)}
           onNavigate={navigateTo}
-          onStartPlay={() => navigateTo('/')}
         />
       </div>
     );
@@ -885,16 +946,80 @@ export default function App() {
                 <ChevronRight className="w-3.5 h-3.5" />
               </a>
             </div>
+
+            {/* Editorial Overview: How Auction Pitch Works (Helpful User Guide & Publisher Content) */}
+            <section aria-label="How Auction Pitch Works" className="mt-12 w-full max-w-4xl mx-auto p-6 sm:p-8 rounded-3xl bg-white/[0.03] border border-white/10 text-left">
+              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">
+                How It Works
+              </span>
+              <h2 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight mb-4 font-display">
+                Live ₹100 Crore Cricket Auction Simulation in 3 Steps
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed mb-6">
+                Auction Pitch is an independent, free-to-play browser simulation where cricket fans manage virtual franchise budgets, scout T20 player statistics, and compete under a live countdown gavel with friends or adaptive AI bots. No real money or app downloads are involved.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-slate-300">
+                <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                  <div className="text-cyan-400 font-black font-display text-lg mb-1">01. Create or Join</div>
+                  <p className="text-slate-400 leading-relaxed">
+                    Start solo against budget-aware AI bots or share a private 6-character room code with friends on WhatsApp or Telegram.
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                  <div className="text-cyan-400 font-black font-display text-lg mb-1">02. Bid Under the Clock</div>
+                  <p className="text-slate-400 leading-relaxed">
+                    Evaluate Batters, Bowlers, All-Rounders, and Keepers by strike rate, economy, and Auction Score while guarding your ₹100 Cr purse.
+                  </p>
+                </div>
+                <div className="p-4 rounded-2xl bg-white/5 border border-white/5">
+                  <div className="text-cyan-400 font-black font-display text-lg mb-1">03. Win on Squad Points</div>
+                  <p className="text-slate-400 leading-relaxed">
+                    Every signed cricketer adds their Auction Score to your franchise tally. Outscore rivals and climb the global Hall of Fame.
+                  </p>
+                </div>
+              </div>
+            </section>
             
-            <div className="mt-20 flex flex-col items-center gap-6 pb-12">
+            {/* Public Legal & Trust Footer */}
+            <footer className="mt-14 w-full max-w-4xl mx-auto pt-8 border-t border-white/10 flex flex-col items-center gap-4 pb-12 text-center">
+              <nav aria-label="Footer Legal Links" className="flex flex-wrap items-center justify-center gap-5 text-xs font-bold text-slate-400">
+                <a href="/about" onClick={(e) => { e.preventDefault(); navigateTo('/about'); }} className="hover:text-white transition-colors">
+                  About Us
+                </a>
+                <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); navigateTo('/privacy-policy'); }} className="hover:text-white transition-colors">
+                  Privacy Policy
+                </a>
+                <a href="/terms-of-service" onClick={(e) => { e.preventDefault(); navigateTo('/terms-of-service'); }} className="hover:text-white transition-colors">
+                  Terms of Service
+                </a>
+                <a href="/disclaimer" onClick={(e) => { e.preventDefault(); navigateTo('/disclaimer'); }} className="hover:text-white transition-colors">
+                  Disclaimer
+                </a>
+                <a href="/contact" onClick={(e) => { e.preventDefault(); navigateTo('/contact'); }} className="hover:text-white transition-colors">
+                  Contact Us
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowCookieSettings(true)}
+                  className="inline-flex items-center gap-1 hover:text-cyan-400 transition-colors cursor-pointer"
+                >
+                  <Cookie className="w-3.5 h-3.5" />
+                  <span>Cookie Settings</span>
+                </button>
+              </nav>
+
               <a 
-                href="mailto:divye0005@gmail.com?subject=IPL Auction Donation"
-                className="text-[11px] font-black text-slate-500 uppercase tracking-[0.2em] hover:text-cyan-400 transition-all flex items-center gap-3 group"
+                href="mailto:divye0005@gmail.com?subject=Auction%20Pitch%20Feedback"
+                className="text-[11px] font-black text-slate-500 uppercase tracking-[0.2em] hover:text-cyan-400 transition-all flex items-center gap-2 group"
               >
-                <Mail className="w-4 h-4 group-hover:animate-bounce" />
-                Support the developer
+                <Mail className="w-4 h-4" />
+                divye0005@gmail.com
               </a>
-            </div>
+
+              <p className="text-[10px] text-slate-600 max-w-xl">
+                Auction Pitch is an independent fan-built simulation using virtual currency only. Not affiliated with or endorsed by BCCI or IPL.
+              </p>
+            </footer>
           </motion.div>
         </div>
       ) : !room ? (
@@ -985,11 +1110,13 @@ export default function App() {
 
           <div className="flex-1 pb-24 md:pb-0">
             {currentView === 'leaderboard' ? (
-              <Leaderboard 
-                onBack={() => setCurrentView('play')} 
-                currentUser={user}
-                currentUserRank={userRank}
-              />
+              <Suspense fallback={routeFallback}>
+                <Leaderboard 
+                  onBack={() => setCurrentView('play')} 
+                  currentUser={user}
+                  currentUserRank={userRank}
+                />
+              </Suspense>
             ) : currentView === 'profile' ? (
               <div className="flex-1 flex flex-col items-center justify-center py-12">
                 <div className="w-full max-w-2xl bento-item glass-dark relative overflow-hidden">
@@ -1790,6 +1917,33 @@ export default function App() {
                </a>
              </div>
 
+              {/* Legal & Trust Footer Links */}
+              <div className="flex flex-wrap justify-center gap-4 text-[11px] text-slate-500 font-bold max-w-xl mx-auto">
+                <a href="/about" onClick={(e) => { e.preventDefault(); navigateTo('/about'); }} className="hover:text-white transition-colors">
+                  About
+                </a>
+                <a href="/privacy-policy" onClick={(e) => { e.preventDefault(); navigateTo('/privacy-policy'); }} className="hover:text-white transition-colors">
+                  Privacy Policy
+                </a>
+                <a href="/terms-of-service" onClick={(e) => { e.preventDefault(); navigateTo('/terms-of-service'); }} className="hover:text-white transition-colors">
+                  Terms
+                </a>
+                <a href="/disclaimer" onClick={(e) => { e.preventDefault(); navigateTo('/disclaimer'); }} className="hover:text-white transition-colors">
+                  Disclaimer
+                </a>
+                <a href="/contact" onClick={(e) => { e.preventDefault(); navigateTo('/contact'); }} className="hover:text-white transition-colors">
+                  Contact
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowCookieSettings(true)}
+                  className="inline-flex items-center gap-1 hover:text-cyan-400 transition-colors cursor-pointer"
+                >
+                  <Cookie className="w-3 h-3" />
+                  <span>Cookie Settings</span>
+                </button>
+              </div>
+
              <a 
                 href="mailto:divye0005@gmail.com?subject=IPL Auction Donation"
                 className="text-[11px] font-black text-slate-500 uppercase tracking-[0.2em] hover:text-cyan-400 transition-all flex items-center justify-center gap-3"
@@ -1821,13 +1975,15 @@ export default function App() {
 
             />
           ) : (
-            <ResultsScreen 
-              room={room} 
-              user={user} 
-              allPlayers={IPL_PLAYERS} 
-              onHome={() => setRoom(null)}
-              onShowSupport={() => setShowSupportModal(true)}
-            />
+            <Suspense fallback={routeFallback}>
+              <ResultsScreen 
+                room={room} 
+                user={user} 
+                allPlayers={IPL_PLAYERS} 
+                onHome={() => setRoom(null)}
+                onShowSupport={() => setShowSupportModal(true)}
+              />
+            </Suspense>
           )}
           
           {room.status !== 'finished' && (
@@ -1938,25 +2094,24 @@ export default function App() {
               <p className="text-slate-400 text-sm mb-8 font-bold">Invite your friends to the ultimate auction!</p>
 
               <div className="grid grid-cols-2 gap-4 mb-8">
-                <button 
-                  onClick={() => {
-                    const text = encodeURIComponent("Check out this amazing IPL Auction Simulator! Build your dream team and compete with friends: https://auctionpitch.vercel.app/");
-                    window.open(`https://wa.me/?text=${text}`, '_blank');
-                  }}
+                <a
+                  href={`https://wa.me/?text=${encodeURIComponent("Check out this amazing IPL Auction Simulator! Build your dream team and compete with friends: https://auctionpitch.vercel.app/")}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-green-500/10 border border-green-500/20 hover:bg-green-500/20 transition-all group"
                 >
                   <div className="w-10 h-10 rounded-full bg-green-500 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform">
                     <Send className="w-5 h-5" />
                   </div>
                   <span className="text-[10px] font-black uppercase tracking-widest text-green-400">WhatsApp</span>
-                </button>
+                </a>
 
                 <button 
                   onClick={() => {
                     copyToClipboard();
-                    alert('Link copied! Paste it in your Instagram story or bio.');
+                    showToast('Link copied! Paste it in your Instagram story or bio.');
                   }}
-                  className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-pink-500/10 border border-pink-500/20 hover:bg-pink-500/20 transition-all group"
+                  className="flex flex-col items-center gap-3 p-4 rounded-2xl bg-pink-500/10 border border-pink-500/20 hover:bg-pink-500/20 transition-all group cursor-pointer"
                 >
                   <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-yellow-500 via-pink-500 to-purple-500 flex items-center justify-center text-white shadow-lg group-hover:scale-110 transition-transform">
                     <Instagram className="w-5 h-5" />
@@ -2031,11 +2186,13 @@ export default function App() {
 
               {/* Guide Content Scroll Area */}
               <div className="p-6 sm:p-10 overflow-y-auto flex-1">
-                {activeGuide === 'how-it-works' && <HowIplMegaAuctionWorks />}
-                {activeGuide === 'rules' && <IplAuctionRulesGuide />}
-                {activeGuide === 'friends' && <IplAuctionGameFriends />}
-                {activeGuide === 'strategy' && <CricketManagerGameOnline />}
-                {activeGuide === 'about' && <AboutCreator />}
+                <Suspense fallback={<div className="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">Loading guide...</div>}>
+                  {activeGuide === 'how-it-works' && <HowIplMegaAuctionWorks />}
+                  {activeGuide === 'rules' && <IplAuctionRulesGuide />}
+                  {activeGuide === 'friends' && <IplAuctionGameFriends />}
+                  {activeGuide === 'strategy' && <CricketManagerGameOnline />}
+                  {activeGuide === 'about' && <AboutCreator />}
+                </Suspense>
               </div>
 
               {/* Modal Footer */}
@@ -2260,6 +2417,27 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Non-Blocking App Notification Toast */}
+      <AnimatePresence>
+        {appToast && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed top-5 left-1/2 -translate-x-1/2 z-[1100] max-w-md w-[calc(100%-2rem)] px-5 py-3.5 rounded-2xl bg-[#0c1017]/95 backdrop-blur-xl border border-cyan-500/40 text-white text-xs font-bold text-center shadow-2xl"
+          >
+            {appToast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Global GDPR/AdSense Cookie Consent Banner */}
+      <CookieConsentBanner
+        forceOpen={showCookieSettings}
+        onCloseForceOpen={() => setShowCookieSettings(false)}
+        onNavigate={navigateTo}
+      />
     </div>
   );
 }

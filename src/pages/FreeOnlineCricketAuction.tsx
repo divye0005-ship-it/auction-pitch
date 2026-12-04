@@ -8,7 +8,7 @@ export default function FreeOnlineCricketAuction() {
         "@type": "WebPage",
         "name": "Free Online Cricket Auction Game | No Sign-up Required",
         "description": "Play the best free online cricket auction game directly in your browser. Build your T20 team, bid against AI or friends, and enjoy endless cricket management fun.",
-        "url": "https://auction-pitch.vercel.app/free-online-cricket-auction-game"
+        "url": "https://auctionpitch.vercel.app/free-online-cricket-auction-game"
       },
       {
         "@type": "FAQPage",
@@ -59,7 +59,7 @@ export default function FreeOnlineCricketAuction() {
             No downloads. No hidden fees. Just pure, unadulterated cricket management strategy right in your web browser. Start bidding in seconds.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-400 hover:to-emerald-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-400 hover:to-emerald-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(16,185,129,0.4)] transition-all transform hover:scale-105">
               Play For Free Now
             </a>
           </div>
@@ -103,7 +103,7 @@ export default function FreeOnlineCricketAuction() {
             Thousands of cricket fans have already made Auction Pitch their go-to destination for mock drafts. With major updates planned for future tournament cycles, the platform is continually evolving. And yes, it will always remain free to play.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-green-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-green-400 font-bold hover:underline text-xl">
               Start Your Free Auction Experience
             </a>
           </p>

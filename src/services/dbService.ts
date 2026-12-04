@@ -5,6 +5,12 @@ import {
 import { UserProfile, Room, Player, Message } from '../types';
 import { getNextBidAmount } from '../lib/auctionUtils';
 
+const devLog = (...args: unknown[]) => {
+  if (import.meta.env.DEV) {
+    console.log(...args);
+  }
+};
+
 enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -286,7 +292,7 @@ export const dbService = {
 
     const fetchPromise = (async () => {
       try {
-        console.log(`🔥 FIRESTORE READ TRIGGERED: [getUserProfile] for UID: ${uid}`);
+        devLog(`🔥 FIRESTORE READ TRIGGERED: [getUserProfile] for UID: ${uid}`);
         const docRef = doc(db, 'users', uid);
         const docSnap = await getDoc(docRef);
         if (docSnap.exists()) {
@@ -392,7 +398,7 @@ export const dbService = {
 
   async isUsernameUnique(username: string, currentUid: string): Promise<boolean> {
     try {
-      console.log(`🔥 FIRESTORE READ TRIGGERED: [isUsernameUnique] checking: "${username}"`);
+      devLog(`🔥 FIRESTORE READ TRIGGERED: [isUsernameUnique] checking: "${username}"`);
       const q = query(collection(db, 'users'), where('displayName', '==', username), limit(2));
       const querySnapshot = await getDocs(q);
       if (querySnapshot.empty) return true;
@@ -434,7 +440,7 @@ export const dbService = {
 
     inFlightLeaderboard = (async () => {
       try {
-        console.log("🔥 FIRESTORE READ TRIGGERED: [getLeaderboard] querying top 20 users");
+        devLog("🔥 FIRESTORE READ TRIGGERED: [getLeaderboard] querying top 20 users");
         const q = query(
           collection(db, 'users'),
           orderBy('totalWinnings', 'desc'),
@@ -507,7 +513,7 @@ export const dbService = {
     }
 
     try {
-      console.log(`🔥 FIRESTORE READ TRIGGERED: [getUserRank] count query for UID: ${uid}`);
+      devLog(`🔥 FIRESTORE READ TRIGGERED: [getUserRank] count query for UID: ${uid}`);
       const q = query(
         collection(db, 'users'),
         where('totalWinnings', '>', totalWinnings)
@@ -671,7 +677,7 @@ export const dbService = {
     }
 
     try {
-      console.log(`🔥 FIRESTORE READ TRIGGERED: [getRoom] single get for RoomID: ${roomId}`);
+      devLog(`🔥 FIRESTORE READ TRIGGERED: [getRoom] single get for RoomID: ${roomId}`);
       const docRef = doc(db, 'rooms', roomId);
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
@@ -712,9 +718,9 @@ export const dbService = {
     }
 
     try {
-      console.log(`🔥 FIRESTORE READ TRIGGERED: [subscribeToRoom] Attached real-time listener for RoomID: ${roomId}`);
+      devLog(`🔥 FIRESTORE READ TRIGGERED: [subscribeToRoom] Attached real-time listener for RoomID: ${roomId}`);
       return onSnapshot(doc(db, 'rooms', roomId), (docSnap) => {
-        console.log(`🔥 FIRESTORE READ TRIGGERED: [subscribeToRoom Snapshot Update] RoomID: ${roomId}`);
+        devLog(`🔥 FIRESTORE READ TRIGGERED: [subscribeToRoom Snapshot Update] RoomID: ${roomId}`);
         const data = docSnap.exists() ? (docSnap.data() as Room) : null;
         if (data) {
           roomDocCache.set(roomId, { data, timestamp: Date.now() });
@@ -923,7 +929,7 @@ export const dbService = {
 
     inFlightPublicRooms = (async () => {
       try {
-        console.log("🔥 FIRESTORE READ TRIGGERED: [getPublicRooms] Querying waiting public rooms");
+        devLog("🔥 FIRESTORE READ TRIGGERED: [getPublicRooms] Querying waiting public rooms");
         // Avoid multi-field composite index dependency: query equality filters and sort in-memory
         const q = query(
           collection(db, 'rooms'), 
@@ -986,14 +992,14 @@ export const dbService = {
     }
 
     try {
-      console.log(`🔥 FIRESTORE READ TRIGGERED: [subscribeToMessages] Listener attached for RoomID: ${roomId}`);
+      devLog(`🔥 FIRESTORE READ TRIGGERED: [subscribeToMessages] Listener attached for RoomID: ${roomId}`);
       const q = query(
         collection(db, 'rooms', roomId, 'messages'),
         orderBy('timestamp', 'asc'),
         limitToLast(20)
       );
       return onSnapshot(q, (snapshot) => {
-        console.log(`🔥 FIRESTORE READ TRIGGERED: [subscribeToMessages Snapshot Update] RoomID: ${roomId}`);
+        devLog(`🔥 FIRESTORE READ TRIGGERED: [subscribeToMessages Snapshot Update] RoomID: ${roomId}`);
         const messages = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Message));
         callback(messages);
       }, (error) => {
@@ -1015,7 +1021,11 @@ export const dbService = {
   async sendMessage(roomId: string, message: Message): Promise<void> {
     if (isLocalRoom(roomId)) {
       const msgs = localRoomMessages.get(roomId) || [];
-      msgs.push({ ...message, timestamp: { toDate: () => new Date() } as any });
+      msgs.push({
+        ...message,
+        id: message.id || `local_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        timestamp: { toDate: () => new Date() } as any
+      });
       localRoomMessages.set(roomId, msgs);
       notifyLocalMessages(roomId);
       return;
@@ -1200,7 +1210,7 @@ export const dbService = {
         const docsToDelete = new Map<string, { ref: any; room: Room }>();
 
         // Query 1: Rooms explicitly tracked via lastActivityAt older than 1 hour
-        console.log("🔥 FIRESTORE READ TRIGGERED: [cleanupInactiveRooms] Querying rooms inactive >= 1 hr");
+        devLog("🔥 FIRESTORE READ TRIGGERED: [cleanupInactiveRooms] Querying rooms inactive >= 1 hr");
         const activityQuery = query(
           collection(db, 'rooms'),
           where('lastActivityAt', '<=', cutoffTimestamp),

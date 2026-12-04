@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import { BASE_URL, SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, type SeoPageData } from './seoPagesData';
+import { LEGAL_PAGES, type LegalPageData } from './legalPagesData';
 
 function escapeHtml(input: string): string {
   return input
@@ -74,6 +75,36 @@ function buildPageSchema(page: SeoPageData, canonicalUrl: string): Record<string
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
+function buildLegalSchema(page: LegalPageData, canonicalUrl: string): Record<string, unknown> {
+  return {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': page.schemaType,
+        '@id': `${canonicalUrl}#webpage`,
+        url: canonicalUrl,
+        name: page.title,
+        description: page.metaDescription,
+        inLanguage: 'en-US',
+        isPartOf: {
+          '@type': 'WebSite',
+          '@id': `${BASE_URL}/#website`,
+          name: 'Auction Pitch',
+          url: BASE_URL,
+        },
+      },
+      {
+        '@type': 'BreadcrumbList',
+        '@id': `${canonicalUrl}#breadcrumb`,
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: BASE_URL },
+          { '@type': 'ListItem', position: 2, name: page.h1, item: canonicalUrl },
+        ],
+      },
+    ],
+  };
+}
+
 function buildPageNoscriptHtml(page: SeoPageData): string {
   const highlightsHtml = page.keyHighlights
     .map((h) => `<li><strong>${escapeHtml(h.title)}:</strong> ${escapeHtml(h.description)}</li>`)
@@ -126,10 +157,47 @@ function buildPageNoscriptHtml(page: SeoPageData): string {
         <h2>Frequently Asked Questions</h2>
         ${faqsHtml}
         <nav>
-          <h2>Related Guides</h2>
+          <h2>Related Guides &amp; Site Info</h2>
           <ul>
             <li><a href="/cricket-auction-hub">Cricket Auction Hub</a></li>
             ${relatedHtml}
+            <li><a href="/about">About Auction Pitch</a></li>
+            <li><a href="/privacy-policy">Privacy Policy</a></li>
+            <li><a href="/terms-of-service">Terms of Service</a></li>
+            <li><a href="/disclaimer">Disclaimer</a></li>
+            <li><a href="/contact">Contact Us</a></li>
+          </ul>
+        </nav>
+      </main>
+    </noscript>`;
+}
+
+function buildLegalNoscriptHtml(page: LegalPageData): string {
+  const sectionsHtml = page.sections
+    .map((sec) => {
+      const paras = sec.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n      ');
+      const bullets = sec.bulletPoints?.length
+        ? `\n      <ul>${sec.bulletPoints.map((b) => `<li>${escapeHtml(b)}</li>`).join('')}</ul>`
+        : '';
+      return `<h2>${escapeHtml(sec.heading)}</h2>\n      ${paras}${bullets}`;
+    })
+    .join('\n      ');
+
+  return `<noscript>
+      <main>
+        <h1>${escapeHtml(page.h1)}</h1>
+        <p>Last Updated: ${escapeHtml(page.lastUpdated)}</p>
+        <p>${escapeHtml(page.intro)}</p>
+        ${sectionsHtml}
+        <nav>
+          <ul>
+            <li><a href="/">Home – Play Auction Pitch</a></li>
+            <li><a href="/cricket-auction-hub">Cricket Auction Hub</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/privacy-policy">Privacy Policy</a></li>
+            <li><a href="/terms-of-service">Terms of Service</a></li>
+            <li><a href="/disclaimer">Disclaimer</a></li>
+            <li><a href="/contact">Contact</a></li>
           </ul>
         </nav>
       </main>
@@ -151,8 +219,26 @@ function buildHubNoscriptHtml(): string {
         <p>Explore all ${SEO_SLUGS.length} free IPL &amp; cricket auction game guides, live bidding tactics, team-building blueprints, and multiplayer walkthroughs on Auction Pitch.</p>
         <p><a href="/">Play Auction Pitch Free Online</a></p>
         ${categoryHtml}
+        <nav>
+          <ul>
+            <li><a href="/about">About</a></li>
+            <li><a href="/privacy-policy">Privacy Policy</a></li>
+            <li><a href="/terms-of-service">Terms of Service</a></li>
+            <li><a href="/disclaimer">Disclaimer</a></li>
+            <li><a href="/contact">Contact</a></li>
+          </ul>
+        </nav>
       </main>
     </noscript>`;
+}
+
+function injectAdSenseAccountMeta(html: string, clientId: string): string {
+  if (!/^ca-pub-\d{10,}$/.test(clientId)) return html;
+  if (html.includes('name="google-adsense-account"')) return html;
+  return html.replace(
+    /<\/head>/i,
+    `    <meta name="google-adsense-account" content="${escapeHtml(clientId)}" />\n  </head>`
+  );
 }
 
 function injectRouteSeo(
@@ -209,8 +295,11 @@ function injectRouteSeo(
   return html;
 }
 
-export function prerenderSeoRoutesPlugin(): Plugin {
+export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
   let outDir = 'dist';
+  const validClientId = /^ca-pub-\d{10,}$/.test(adSenseClientId.trim())
+    ? adSenseClientId.trim()
+    : '';
 
   return {
     name: 'prerender-seo-routes',
@@ -222,7 +311,17 @@ export function prerenderSeoRoutesPlugin(): Plugin {
       const indexPath = path.join(outDir, 'index.html');
       if (!fs.existsSync(indexPath)) return;
 
-      const baseHtml = fs.readFileSync(indexPath, 'utf-8');
+      let baseHtml = fs.readFileSync(indexPath, 'utf-8');
+
+      // If VITE_ADSENSE_CLIENT_ID is set, inject official AdSense account meta tag and populate dist/ads.txt
+      if (validClientId) {
+        baseHtml = injectAdSenseAccountMeta(baseHtml, validClientId);
+        fs.writeFileSync(indexPath, baseHtml, 'utf-8');
+
+        const publisherId = validClientId.replace(/^ca-/, '');
+        const adsTxtContent = `google.com, ${publisherId}, DIRECT, f08c47fec0942fa0\n`;
+        fs.writeFileSync(path.join(outDir, 'ads.txt'), adsTxtContent, 'utf-8');
+      }
 
       // 1. Emit static HTML for /cricket-auction-hub
       const hubCanonical = `${BASE_URL}/cricket-auction-hub`;
@@ -274,6 +373,23 @@ export function prerenderSeoRoutesPlugin(): Plugin {
         });
 
         fs.writeFileSync(path.join(outDir, `${cleanSlug}.html`), pageHtml, 'utf-8');
+      }
+
+      // 3. Emit static HTML for every Trust & Legal page (/about, /privacy-policy, /terms-of-service, /contact, /disclaimer)
+      for (const legalPage of Object.values(LEGAL_PAGES)) {
+        const cleanSlug = legalPage.slug.replace(/^\/+|\/+$/g, '');
+        if (!cleanSlug) continue;
+
+        const canonicalUrl = `${BASE_URL}/${cleanSlug}`;
+        const legalHtml = injectRouteSeo(baseHtml, {
+          title: legalPage.title,
+          description: legalPage.metaDescription,
+          canonicalUrl,
+          schema: buildLegalSchema(legalPage, canonicalUrl),
+          noscriptHtml: buildLegalNoscriptHtml(legalPage),
+        });
+
+        fs.writeFileSync(path.join(outDir, `${cleanSlug}.html`), legalHtml, 'utf-8');
       }
     },
   };

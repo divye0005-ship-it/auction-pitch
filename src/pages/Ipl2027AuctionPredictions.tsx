@@ -8,7 +8,7 @@ export default function Ipl2027AuctionPredictions() {
         "@type": "WebPage",
         "name": "IPL 2027 Auction Predictions Tool | Forecast Bids",
         "description": "Use our simulated IPL 2027 auction predictions tool to forecast player values, test franchise strategies, and see who will be the most expensive buys.",
-        "url": "https://auction-pitch.vercel.app/ipl-2027-auction-predictions-tool"
+        "url": "https://auctionpitch.vercel.app/ipl-2027-auction-predictions-tool"
       },
       {
         "@type": "FAQPage",
@@ -59,7 +59,7 @@ export default function Ipl2027AuctionPredictions() {
             Don't just debate who will be the most expensive player—test it. Use our AI simulation engine to forecast market dynamics and predict auction outcomes.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(79,70,229,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-blue-500 to-indigo-600 hover:from-blue-400 hover:to-indigo-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(79,70,229,0.4)] transition-all transform hover:scale-105">
               Run a Predictive Simulation
             </a>
           </div>
@@ -102,7 +102,7 @@ export default function Ipl2027AuctionPredictions() {
             By the time the actual auction rolls around, you will be watching the broadcast with a completely different level of understanding. You will be able to predict when a team is about to drop out of a bidding war, and you will recognize when a franchise has just secured a massive bargain.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-indigo-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-indigo-400 font-bold hover:underline text-xl">
               Start Simulating the 2027 Auction
             </a>
           </p>

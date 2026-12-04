@@ -8,7 +8,7 @@ export default function FantasyCricketAuctionPractice() {
         "@type": "WebPage",
         "name": "Fantasy Cricket Auction Practice | Master Your Draft",
         "description": "Prepare for your fantasy cricket league draft with our realistic auction practice tool. Test your strategies, analyze player values, and dominate your league.",
-        "url": "https://auction-pitch.vercel.app/fantasy-cricket-auction-practice"
+        "url": "https://auctionpitch.vercel.app/fantasy-cricket-auction-practice"
       },
       {
         "@type": "FAQPage",
@@ -59,7 +59,7 @@ export default function FantasyCricketAuctionPractice() {
             The draft is where leagues are won and lost. Use our AI-powered simulator to practice your bidding strategies, value players correctly, and prepare to dominate your fantasy cricket league.
           </p>
           <div className="mt-8">
-            <a href="https://auction-pitch.vercel.app/" className="inline-block bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all transform hover:scale-105">
+            <a href="https://auctionpitch.vercel.app/" className="inline-block bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white font-bold py-4 px-8 rounded-full text-lg shadow-[0_0_20px_rgba(245,158,11,0.4)] transition-all transform hover:scale-105">
               Start Practice Session
             </a>
           </div>
@@ -102,7 +102,7 @@ export default function FantasyCricketAuctionPractice() {
             Don't leave your fantasy season to chance. Just 30 minutes of practice in our simulator can dramatically change how you approach your draft. You will enter the draft room confident, composed, and ready to extract maximum value from every single bid.
           </p>
           <p className="mt-6 text-center">
-            <a href="https://auction-pitch.vercel.app/" className="text-amber-400 font-bold hover:underline text-xl">
+            <a href="https://auctionpitch.vercel.app/" className="text-amber-400 font-bold hover:underline text-xl">
               Launch the Fantasy Draft Simulator
             </a>
           </p>

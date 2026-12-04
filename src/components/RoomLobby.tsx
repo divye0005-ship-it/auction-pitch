@@ -13,6 +13,7 @@ interface RoomLobbyProps {
 
 const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSupport }) => {
   const [isCopied, setIsCopied] = useState(false);
+  const [lobbyNotice, setLobbyNotice] = useState<string | null>(null);
   const isHost = room.hostId === user.uid;
   const playersArr = Object.values(room.players) as any[];
   const visiblePlayers = playersArr.slice(0, 50);
@@ -26,7 +27,8 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
 
   const startAuction = async () => {
     if (playersArr.length < 2) {
-      alert("Need at least 2 players!");
+      setLobbyNotice("Add at least 1 AI bot or wait for another player to join before starting!");
+      setTimeout(() => setLobbyNotice(null), 3500);
       return;
     }
     const humanCount = playersArr.filter(p => !p.isBot).length;
@@ -101,19 +103,25 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
           <div className="flex gap-3 sm:gap-4 w-full lg:w-auto mt-2 lg:mt-0">
             <button 
               onClick={onLeave}
-              className="flex-1 lg:flex-none px-4 sm:px-8 py-3 sm:py-4 rounded-2xl glass text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-all font-black uppercase text-xs tracking-widest"
+              className="flex-1 lg:flex-none px-4 sm:px-8 py-3 sm:py-4 rounded-2xl glass text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-all font-black uppercase text-xs tracking-widest cursor-pointer"
             >
               Quit
             </button>
             <button 
               onClick={startAuction}
-              className="flex-[2] lg:flex-none px-4 sm:px-10 py-3 sm:py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-purple-600 text-white font-black uppercase text-xs tracking-[0.2em] shadow-xl hover:scale-105 transition-all flex items-center justify-center gap-2 sm:gap-3"
+              className="flex-[2] lg:flex-none px-4 sm:px-10 py-3 sm:py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-purple-600 text-white font-black uppercase text-xs tracking-[0.2em] shadow-xl hover:scale-105 transition-all flex items-center justify-center gap-2 sm:gap-3 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current flex-shrink-0" />
               <span className="truncate">{isHost ? "Start Game" : "Force Start"}</span>
             </button>
           </div>
         </div>
+
+        {lobbyNotice && (
+          <div className="md:col-span-12 px-5 py-3.5 rounded-2xl bg-amber-500/15 border border-amber-400/40 text-amber-200 text-xs font-bold text-center">
+            {lobbyNotice}
+          </div>
+        )}
 
         {/* Players List */}
         <div className="md:col-span-8 bento-item glass-dark">
