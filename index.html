@@ -20,6 +20,54 @@
       rel="stylesheet"
     />
 
+    <!-- Google Consent Mode v2 & Google Analytics 4 (gtag.js) -->
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+
+      (function () {
+        var savedConsent = null;
+        try {
+          savedConsent = window.localStorage.getItem('auctionpitch_cookie_consent');
+        } catch (e) {}
+
+        // Default to denied in EEA + UK until visitor grants consent (Consent Mode v2)
+        gtag('consent', 'default', {
+          analytics_storage: 'denied',
+          ad_storage: 'denied',
+          ad_user_data: 'denied',
+          ad_personalization: 'denied',
+          wait_for_update: 500,
+          region: [
+            'AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IS',
+            'IE','IT','LV','LI','LT','LU','MT','NL','NO','PL','PT','RO','SK','SI',
+            'ES','SE','GB'
+          ]
+        });
+
+        // Respect any previously saved preference immediately before config fires
+        if (savedConsent === 'accepted') {
+          gtag('consent', 'update', {
+            analytics_storage: 'granted',
+            ad_storage: 'granted',
+            ad_user_data: 'granted',
+            ad_personalization: 'granted'
+          });
+        } else if (savedConsent === 'essential') {
+          gtag('consent', 'default', {
+            analytics_storage: 'denied',
+            ad_storage: 'denied',
+            ad_user_data: 'denied',
+            ad_personalization: 'denied'
+          });
+        }
+      })();
+
+      gtag('js', new Date());
+      gtag('config', 'G-XFEWD7NTE6', { send_page_view: false });
+    </script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-XFEWD7NTE6"></script>
+
     <!-- Open Graph / Facebook / WhatsApp -->
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Auction Pitch – Free Online IPL &amp; Cricket Auction Game" />
@@ -116,6 +164,12 @@
       <nav>
         <ul>
           <li><a href="/cricket-auction-hub">Cricket Auction Master Hub</a></li>
+          <li><a href="/ipl-auction-2026">IPL Auction 2026 Live Mini Auction</a></li>
+          <li><a href="/ipl-auction-2027">IPL Auction 2027 Simulator</a></li>
+          <li><a href="/mega-ipl-auction">Mega IPL Auction Online</a></li>
+          <li><a href="/free-ipl-auction-game">Free IPL Auction Game</a></li>
+          <li><a href="/real-ipl-auction">Real IPL Auction 10-Team Table</a></li>
+          <li><a href="/how-to-play-ipl-auction">How to Play IPL Auction Guide</a></li>
           <li><a href="/play-auction-game">Play Auction Game Online</a></li>
           <li><a href="/auction-game">Free Online Auction Game</a></li>
           <li><a href="/best-ipl-auction-game">Best IPL Auction Game</a></li>

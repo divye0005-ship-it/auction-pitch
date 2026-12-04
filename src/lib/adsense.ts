@@ -1,3 +1,5 @@
+import { updateAnalyticsConsent } from './analytics';
+
 export type CookieConsentChoice = 'accepted' | 'essential';
 
 const CONSENT_STORAGE_KEY = 'auctionpitch_cookie_consent';
@@ -11,8 +13,16 @@ declare global {
   }
 }
 
-export const ADSENSE_CLIENT_ID: string =
-  (import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined)?.trim() || '';
+export function normalizeAdSenseClientId(rawValue?: string): string {
+  const cleaned = (rawValue || '').trim();
+  if (/^ca-pub-\d{10,}$/.test(cleaned)) return cleaned;
+  if (/^pub-\d{10,}$/.test(cleaned)) return `ca-${cleaned}`;
+  return '';
+}
+
+export const ADSENSE_CLIENT_ID: string = normalizeAdSenseClientId(
+  import.meta.env.VITE_ADSENSE_CLIENT_ID as string | undefined
+);
 
 export const ADSENSE_SLOTS = {
   hub: (import.meta.env.VITE_ADSENSE_SLOT_HUB as string | undefined)?.trim() || '',
@@ -21,7 +31,7 @@ export const ADSENSE_SLOTS = {
 };
 
 export function isAdSenseConfigured(): boolean {
-  return /^ca-pub-\d{10,}$/.test(ADSENSE_CLIENT_ID);
+  return ADSENSE_CLIENT_ID.length > 0;
 }
 
 export function getCookieConsent(): CookieConsentChoice | null {
@@ -42,6 +52,7 @@ export function saveCookieConsent(choice: CookieConsentChoice): void {
   } catch {
     // Ignore storage errors in private browsing modes
   }
+  updateAnalyticsConsent(choice);
   syncAdSenseWithConsent(choice);
   window.dispatchEvent(new CustomEvent('auctionpitch:consent-changed', { detail: choice }));
 }

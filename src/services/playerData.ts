@@ -595,6 +595,99 @@ const generatePlayers = (): Player[] => {
     }
   });
 
+  const additionalIndianPlayers: Array<{ name: string; role: Player['role']; team: string; score: number; base: number }> = [
+    { name: 'Abhishek Sharma', role: 'All-Rounder', team: 'Sunrisers Hyderabad', score: 910, base: 150 },
+    { name: 'Nitish Kumar Reddy', role: 'All-Rounder', team: 'Sunrisers Hyderabad', score: 880, base: 100 },
+    { name: 'Sai Sudharsan', role: 'Batter', team: 'Gujarat Titans', score: 905, base: 150 },
+    { name: 'Riyan Parag', role: 'All-Rounder', team: 'Rajasthan Royals', score: 895, base: 150 },
+    { name: 'Dhruv Jurel', role: 'Wicket-Keeper', team: 'Rajasthan Royals', score: 875, base: 100 },
+    { name: 'Yashasvi Jaiswal', role: 'Batter', team: 'Rajasthan Royals', score: 945, base: 200 },
+    { name: 'Tilak Varma', role: 'Batter', team: 'Mumbai Indians', score: 915, base: 150 },
+    { name: 'Nehal Wadhera', role: 'Batter', team: 'Punjab Kings', score: 835, base: 50 },
+    { name: 'Naman Dhir', role: 'All-Rounder', team: 'Mumbai Indians', score: 840, base: 50 },
+    { name: 'Akash Madhwal', role: 'Bowler', team: 'Rajasthan Royals', score: 825, base: 50 },
+    { name: 'Harshit Rana', role: 'Bowler', team: 'Kolkata Knight Riders', score: 885, base: 100 },
+    { name: 'Vaibhav Arora', role: 'Bowler', team: 'Kolkata Knight Riders', score: 845, base: 50 },
+    { name: 'Angkrish Raghuvanshi', role: 'Batter', team: 'Kolkata Knight Riders', score: 830, base: 50 },
+    { name: 'Ramandeep Singh', role: 'All-Rounder', team: 'Kolkata Knight Riders', score: 850, base: 50 },
+    { name: 'Mayank Yadav', role: 'Bowler', team: 'Lucknow Super Giants', score: 890, base: 150 },
+    { name: 'Mohsin Khan', role: 'Bowler', team: 'Lucknow Super Giants', score: 855, base: 100 },
+    { name: 'Shahbaz Ahmed', role: 'All-Rounder', team: 'Lucknow Super Giants', score: 835, base: 50 },
+    { name: 'Abdul Samad', role: 'Batter', team: 'Lucknow Super Giants', score: 830, base: 50 },
+    { name: 'Prabhsimran Singh', role: 'Wicket-Keeper', team: 'Punjab Kings', score: 865, base: 100 },
+    { name: 'Shashank Singh', role: 'Batter', team: 'Punjab Kings', score: 875, base: 100 },
+    { name: 'Ashutosh Sharma', role: 'Batter', team: 'Delhi Capitals', score: 860, base: 100 },
+    { name: 'Abishek Porel', role: 'Wicket-Keeper', team: 'Delhi Capitals', score: 855, base: 100 },
+    { name: 'Mukesh Kumar', role: 'Bowler', team: 'Delhi Capitals', score: 865, base: 100 },
+    { name: 'Rasikh Salam', role: 'Bowler', team: 'Royal Challengers Bengaluru', score: 845, base: 50 },
+    { name: 'Yash Dayal', role: 'Bowler', team: 'Royal Challengers Bengaluru', score: 870, base: 100 },
+    { name: 'Suyash Sharma', role: 'Bowler', team: 'Royal Challengers Bengaluru', score: 840, base: 50 },
+    { name: 'Jitesh Sharma', role: 'Wicket-Keeper', team: 'Royal Challengers Bengaluru', score: 870, base: 100 },
+    { name: 'Krunal Pandya', role: 'All-Rounder', team: 'Royal Challengers Bengaluru', score: 865, base: 100 },
+    { name: 'Bhuvneshwar Kumar', role: 'Bowler', team: 'Royal Challengers Bengaluru', score: 890, base: 150 },
+    { name: 'Anshul Kamboj', role: 'All-Rounder', team: 'Chennai Super Kings', score: 825, base: 50 },
+    { name: 'Khaleel Ahmed', role: 'Bowler', team: 'Chennai Super Kings', score: 870, base: 100 },
+    { name: 'Rahul Tripathi', role: 'Batter', team: 'Chennai Super Kings', score: 855, base: 100 },
+    { name: 'Deepak Hooda', role: 'All-Rounder', team: 'Chennai Super Kings', score: 835, base: 50 },
+    { name: 'Vijay Shankar', role: 'All-Rounder', team: 'Chennai Super Kings', score: 825, base: 50 },
+    { name: 'Washington Sundar', role: 'All-Rounder', team: 'Gujarat Titans', score: 875, base: 150 },
+    { name: 'Prasidh Krishna', role: 'Bowler', team: 'Gujarat Titans', score: 880, base: 150 },
+    { name: 'Shahrukh Khan', role: 'Batter', team: 'Gujarat Titans', score: 845, base: 100 },
+    { name: 'Mahipal Lomror', role: 'All-Rounder', team: 'Gujarat Titans', score: 825, base: 50 },
+    { name: 'Anuj Rawat', role: 'Wicket-Keeper', team: 'Gujarat Titans', score: 815, base: 50 },
+    { name: 'Simarjeet Singh', role: 'Bowler', team: 'Sunrisers Hyderabad', score: 830, base: 50 },
+    { name: 'Rahul Chahar', role: 'Bowler', team: 'Sunrisers Hyderabad', score: 855, base: 100 },
+    { name: 'Harshal Patel', role: 'Bowler', team: 'Sunrisers Hyderabad', score: 885, base: 150 },
+    { name: 'Jaydev Unadkat', role: 'Bowler', team: 'Sunrisers Hyderabad', score: 835, base: 50 },
+    { name: 'Ishan Kishan', role: 'Wicket-Keeper', team: 'Sunrisers Hyderabad', score: 905, base: 200 },
+    { name: 'Mohammed Shami', role: 'Bowler', team: 'Sunrisers Hyderabad', score: 920, base: 200 },
+    { name: 'Avesh Khan', role: 'Bowler', team: 'Lucknow Super Giants', score: 870, base: 150 },
+    { name: 'Akash Deep', role: 'Bowler', team: 'Lucknow Super Giants', score: 860, base: 100 },
+    { name: 'Himmat Singh', role: 'Batter', team: 'Lucknow Super Giants', score: 800, base: 50 },
+    { name: 'Priyansh Arya', role: 'Batter', team: 'Punjab Kings', score: 835, base: 50 },
+    { name: 'Harpreet Brar', role: 'All-Rounder', team: 'Punjab Kings', score: 845, base: 50 },
+    { name: 'Vishnu Vinod', role: 'Wicket-Keeper', team: 'Punjab Kings', score: 815, base: 50 },
+    { name: 'Vyshak Vijaykumar', role: 'Bowler', team: 'Punjab Kings', score: 835, base: 50 },
+    { name: 'Yash Thakur', role: 'Bowler', team: 'Punjab Kings', score: 830, base: 50 },
+    { name: 'Karun Nair', role: 'Batter', team: 'Delhi Capitals', score: 840, base: 50 },
+    { name: 'T Natarajan', role: 'Bowler', team: 'Delhi Capitals', score: 885, base: 150 },
+    { name: 'Vipraj Nigam', role: 'All-Rounder', team: 'Delhi Capitals', score: 820, base: 50 },
+    { name: 'Darshan Nalkande', role: 'All-Rounder', team: 'Delhi Capitals', score: 815, base: 50 },
+    { name: 'Deepak Chahar', role: 'Bowler', team: 'Mumbai Indians', score: 875, base: 150 },
+    { name: 'Karn Sharma', role: 'Bowler', team: 'Mumbai Indians', score: 825, base: 50 },
+    { name: 'Robin Minz', role: 'Wicket-Keeper', team: 'Mumbai Indians', score: 815, base: 50 },
+    { name: 'Raj Angad Bawa', role: 'All-Rounder', team: 'Mumbai Indians', score: 810, base: 50 },
+    { name: 'Ashwani Kumar', role: 'Bowler', team: 'Mumbai Indians', score: 815, base: 50 },
+    { name: 'Nitish Rana', role: 'Batter', team: 'Rajasthan Royals', score: 865, base: 100 },
+    { name: 'Tushar Deshpande', role: 'Bowler', team: 'Rajasthan Royals', score: 860, base: 100 },
+    { name: 'Shubham Dubey', role: 'Batter', team: 'Rajasthan Royals', score: 820, base: 50 },
+    { name: 'Kumar Kartikeya', role: 'Bowler', team: 'Rajasthan Royals', score: 815, base: 50 },
+    { name: 'Vaibhav Suryavanshi', role: 'Batter', team: 'Rajasthan Royals', score: 830, base: 50 },
+    { name: 'Manish Pandey', role: 'Batter', team: 'Kolkata Knight Riders', score: 835, base: 50 },
+    { name: 'Mayank Markande', role: 'Bowler', team: 'Kolkata Knight Riders', score: 830, base: 50 },
+    { name: 'Anukul Roy', role: 'All-Rounder', team: 'Kolkata Knight Riders', score: 815, base: 50 },
+  ];
+
+  additionalIndianPlayers.forEach((p) => {
+    const id = p.name.toLowerCase().replace(/\s+/g, '-');
+    if (!generated.find((existing) => existing.playerId === id)) {
+      generated.push({
+        playerId: id,
+        name: p.name,
+        team: p.team,
+        role: p.role,
+        photoUrl: `https://scores.iplt20.com/ipl/playerimages/${p.name.replace(/\s+/g, '%20')}.png`,
+        country: 'India',
+        stats:
+          p.role === 'Bowler'
+            ? { wickets: 45, economy: 8.1, bowlAvg: 25.4 }
+            : { runs: 1450, avg: 31.2, sr: 141.5 },
+        auctionScore: p.score,
+        basePrice: p.base,
+      });
+    }
+  });
+
   // Final pass to ensure all players have at least 50 Lakhs base price
   return generated.map(p => ({
     ...p,

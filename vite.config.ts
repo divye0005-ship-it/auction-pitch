@@ -23,8 +23,6 @@ export default defineConfig(({mode}) => {
         output: {
           manualChunks: {
             firebase: ['firebase/app', 'firebase/auth', 'firebase/firestore'],
-            motion: ['motion'],
-            icons: ['lucide-react'],
           },
         },
       },

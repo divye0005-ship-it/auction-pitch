@@ -112,6 +112,9 @@ export function getRoomLastActivityMs(room: Partial<Room> | null | undefined): n
 }
 
 export function isRoomInactive(room: Partial<Room> | null | undefined, now = Date.now()): boolean {
+  if (!room) return false;
+  // Never auto-purge official tournament rooms while active
+  if (room.isTournament && room.status !== 'finished') return false;
   const lastActiveMs = getRoomLastActivityMs(room);
   if (lastActiveMs <= 0) return false;
   return now - lastActiveMs >= INACTIVE_ROOM_TTL_MS;
@@ -1060,11 +1063,21 @@ export const dbService = {
         if (bidderId) {
           if (!r.squads[bidderId]) r.squads[bidderId] = [];
           r.squads[bidderId].push(playerId);
-          r.purses[bidderId] = (r.purses[bidderId] || 10000) - finalBidAmount;
+          const defaultPurse = r.purseLimit || 10000;
+          r.purses[bidderId] = (r.purses[bidderId] ?? defaultPurse) - finalBidAmount;
 
-          const isHuman = r.players[bidderId] && !r.players[bidderId].isBot;
-          if (isHuman) {
-            this.updateUserWinnings(bidderId, score).catch(() => {});
+          if (r.isTournament) {
+            const coOwners = Object.values(r.players || {}).filter(
+              (p: any) => !p.isBot && p.teamCode === bidderId
+            );
+            coOwners.forEach((owner: any) => {
+              this.updateUserWinnings(owner.uid, score).catch(() => {});
+            });
+          } else {
+            const isHuman = r.players[bidderId] && !r.players[bidderId].isBot;
+            if (isHuman) {
+              this.updateUserWinnings(bidderId, score).catch(() => {});
+            }
           }
         }
         saveLocalRoom(roomId, r);
@@ -1102,13 +1115,26 @@ export const dbService = {
       await updateDoc(roomRef, updates);
 
       if (bidderId && !isWinnerBot) {
-        try {
-          const userRef = doc(db, 'users', bidderId);
-          await updateDoc(userRef, {
-            totalWinnings: increment(score)
-          });
-        } catch (err) {
-          console.warn("Failed to update user winnings:", err);
+        if (cached?.isTournament) {
+          const coOwners = Object.values(cached.players || {}).filter(
+            (p: any) => !p.isBot && p.teamCode === bidderId
+          );
+          await Promise.allSettled(
+            coOwners.map((owner: any) =>
+              updateDoc(doc(db, 'users', owner.uid), {
+                totalWinnings: increment(score)
+              })
+            )
+          );
+        } else {
+          try {
+            const userRef = doc(db, 'users', bidderId);
+            await updateDoc(userRef, {
+              totalWinnings: increment(score)
+            });
+          } catch (err) {
+            console.warn("Failed to update user winnings:", err);
+          }
         }
       }
     } catch (error: any) {

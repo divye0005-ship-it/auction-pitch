@@ -5,59 +5,19 @@ service cloud.firestore {
     // Assumed Data Model
     // ===============================================================
     //
-    // Collection: users
-    // Document ID: uid
-    // Fields:
-    //   - uid: string (required)
-    //   - displayName: string (required)
-    //   - photoURL: string (optional)
-    //   - email: string (required)
-    //   - role: string (required, 'admin' or 'user')
-    //   - createdAt: timestamp (required)
-    //
-    // Collection: players
-    // Document ID: playerId
-    // Fields:
-    //   - playerId: string (required)
-    //   - name: string (required)
-    //   - team: string (required)
-    //   - role: string (required)
-    //   - photoUrl: string (optional)
-    //   - country: string (required)
-    //   - stats: map (required)
-    //   - auctionScore: number (required)
-    //
-    // Collection: rooms
-    // Document ID: roomId (6-char code)
-    // Fields:
-    //   - roomId: string (required)
-    //   - hostId: string (required)
-    //   - status: string (required, 'waiting', 'active', 'finished')
-    //   - currentBidderId: string (optional)
-    //   - currentBidAmount: number (optional)
-    //   - currentPlayerId: string (optional)
-    //   - timerEnd: number (optional)
-    //   - players: map (required)
-    //   - squads: map (required)
-    //   - purses: map (required)
-    //   - auctionedPlayerIds: list (required)
-    //   - createdAt: timestamp (required)
-    //
-    // Collection: rooms/{roomId}/messages
-    // Document ID: messageId
-    // Fields:
-    //   - userId: string (required)
-    //   - userName: string (required)
-    //   - text: string (required)
-    //   - timestamp: timestamp (required)
-    //   - reactions: map (optional)
+    // Collection: users/{uid}
+    // Collection: players/{playerId}
+    // Collection: rooms/{roomId}
+    // Collection: rooms/{roomId}/messages/{messageId}
+    // Collection: events/{eventId} (Public, PII-free seat availability doc)
+    // Collection: eventBookings/{bookingId} (Private payment claims: owner + admin only)
     //
     // ===============================================================
 
     // ===============================================================
     // Helper Functions
     // ===============================================================
-    
+
     function isAuthenticated() {
       return request.auth != null;
     }
@@ -68,7 +28,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() &&
-        (request.auth.token.email in ["divye0005@gmail.com", "divye64@gmail.com"]);
+        request.auth.token.email == "divye0005@gmail.com" &&
+        request.auth.token.email_verified == true;
     }
 
     function isValidEmail(email) {
@@ -103,8 +64,16 @@ service cloud.firestore {
     }
 
     function isValidRoom(data) {
-      return hasOnlyAllowedFields(data, ['roomId', 'title', 'hostId', 'status', 'currentBidderId', 'currentBidAmount', 'currentPlayerId', 'timerEnd', 'players', 'squads', 'purses', 'auctionedPlayerIds', 'createdAt', 'lastActivityAt', 'playersCount', 'revealTimer', 'isPublic', 'skipVotes', 'terminateVotes']) &&
-             data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 8 &&
+      return hasOnlyAllowedFields(data, [
+               'roomId', 'title', 'hostId', 'status', 'currentBidderId',
+               'currentBidAmount', 'currentPlayerId', 'timerEnd', 'players',
+               'squads', 'purses', 'auctionedPlayerIds', 'createdAt',
+               'lastActivityAt', 'playersCount', 'revealTimer', 'isPublic',
+               'skipVotes', 'terminateVotes', 'isTournament', 'eventId',
+               'purseLimit', 'minSquadSize', 'maxSquadSize', 'maxOverseas',
+               'prizeLabel', 'teamAssignments'
+             ]) &&
+             data.roomId is string && data.roomId.size() >= 4 && data.roomId.size() <= 12 &&
              data.hostId is string && data.hostId.size() > 0 && data.hostId.size() <= 128 &&
              data.status in ['waiting', 'active', 'finished'] &&
              data.players is map &&
@@ -123,6 +92,45 @@ service cloud.firestore {
              data.userName is string && data.text is string && data.text.size() < 500;
     }
 
+    function isValidTournamentEvent(data) {
+      return hasOnlyAllowedFields(data, [
+               'eventId', 'title', 'startTimeIso', 'status', 'liveRoomId',
+               'originalPrice', 'dealPrice', 'prizeLabel', 'purseCrore',
+               'minSquadSize', 'maxSquadSize', 'maxOverseas', 'seats', 'updatedAt'
+             ]) &&
+             data.eventId is string && data.eventId.size() > 0 && data.eventId.size() <= 64 &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
+             data.startTimeIso is string &&
+             data.status in ['booking_open', 'live', 'completed'] &&
+             data.originalPrice is number &&
+             data.dealPrice is number &&
+             data.purseCrore is number &&
+             data.minSquadSize is number &&
+             data.maxSquadSize is number &&
+             data.maxOverseas is number &&
+             data.seats is map &&
+             data.updatedAt is number;
+    }
+
+    function isValidEventBookingCreate(data) {
+      return hasOnlyAllowedFields(data, [
+               'bookingId', 'eventId', 'teamCode', 'slotNumber', 'userId',
+               'userName', 'userEmail', 'photoURL', 'utr', 'amountPaid',
+               'status', 'claimedAt', 'createdAt'
+             ]) &&
+             data.bookingId is string && data.bookingId.size() > 0 && data.bookingId.size() <= 128 &&
+             data.eventId is string && data.eventId == 'ipl-mini-auction-2026' &&
+             data.teamCode in ['RCB', 'MI', 'KKR', 'RR', 'GT', 'PBKS', 'DC', 'CSK', 'SRH', 'LSG'] &&
+             data.slotNumber in [1, 2] &&
+             data.userId == request.auth.uid &&
+             data.userName is string && data.userName.size() > 0 && data.userName.size() <= 100 &&
+             data.userEmail is string && data.userEmail.size() <= 150 &&
+             data.utr is string && data.utr.size() <= 40 &&
+             data.amountPaid == 9 &&
+             data.status == 'pending_review' &&
+             data.claimedAt is number;
+    }
+
     // ===============================================================
     // Rules
     // ===============================================================
@@ -133,8 +141,8 @@ service cloud.firestore {
       allow update: if isAuthenticated() && (
         isAdmin() ||
         (
-          isOwner(userId) && 
-          request.resource.data.role == resource.data.role && 
+          isOwner(userId) &&
+          request.resource.data.role == resource.data.role &&
           request.resource.data.uid == resource.data.uid &&
           (
             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['totalWinnings']) ||
@@ -157,23 +165,66 @@ service cloud.firestore {
 
     match /rooms/{roomId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidRoom(request.resource.data) && request.resource.data.hostId == request.auth.uid;
+      allow create: if isAuthenticated() &&
+        isValidRoom(request.resource.data) &&
+        request.resource.data.hostId == request.auth.uid &&
+        (!('isTournament' in request.resource.data) || request.resource.data.isTournament == false || isAdmin());
       allow update: if isAuthenticated() && (
         isAdmin() ||
-        (isValidRoom(request.resource.data) && request.resource.data.hostId == resource.data.hostId)
+        (
+          isValidRoom(request.resource.data) &&
+          request.resource.data.hostId == resource.data.hostId &&
+          (!('isTournament' in resource.data) || resource.data.isTournament == false || request.auth.uid in resource.data.players)
+        )
       );
       allow delete: if isAuthenticated() && (
         isAdmin() ||
-        (resource.data.hostId == request.auth.uid && resource.data.status == 'waiting') ||
-        (resource.data.players.keys().size() == 0 && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(30, 'm')) ||
-        ('lastActivityAt' in resource.data && resource.data.lastActivityAt is timestamp && request.time >= resource.data.lastActivityAt + duration.value(1, 'h')) ||
-        ((!('lastActivityAt' in resource.data) || !(resource.data.lastActivityAt is timestamp)) && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(1, 'h'))
+        (
+          (!('isTournament' in resource.data) || resource.data.isTournament == false) &&
+          (
+            (resource.data.hostId == request.auth.uid && resource.data.status == 'waiting') ||
+            (resource.data.players.keys().size() == 0 && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(30, 'm')) ||
+            ('lastActivityAt' in resource.data && resource.data.lastActivityAt is timestamp && request.time >= resource.data.lastActivityAt + duration.value(1, 'h')) ||
+            ((!('lastActivityAt' in resource.data) || !(resource.data.lastActivityAt is timestamp)) && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(1, 'h'))
+          )
+        )
       );
-      
+
       match /messages/{messageId} {
         allow read: if isAuthenticated();
         allow create: if isAuthenticated() && isValidMessage(request.resource.data);
       }
+    }
+
+    // Public, PII-free single-doc event availability (keeps viral Reels reads minimal)
+    match /events/{eventId} {
+      allow read: if true;
+      allow create: if isAuthenticated() &&
+        isValidTournamentEvent(request.resource.data) &&
+        (isAdmin() || request.resource.data.status == 'booking_open');
+      allow update: if isAuthenticated() && (
+        isAdmin() ||
+        (
+          isValidTournamentEvent(request.resource.data) &&
+          resource.data.status == 'booking_open' &&
+          request.resource.data.status == 'booking_open' &&
+          request.resource.data.liveRoomId == resource.data.liveRoomId &&
+          request.resource.data.dealPrice == resource.data.dealPrice &&
+          request.resource.data.originalPrice == resource.data.originalPrice &&
+          request.resource.data.purseCrore == resource.data.purseCrore &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seats', 'updatedAt']) &&
+          request.resource.data.seats.diff(resource.data.seats).affectedKeys().size() == 1 &&
+          request.resource.data.seats.diff(resource.data.seats).removedKeys().size() == 0
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Private payment claim records (PII: email + UTR isolated strictly to owner & admin)
+    match /eventBookings/{bookingId} {
+      allow get, list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isAuthenticated() && isValidEventBookingCreate(request.resource.data);
+      allow update, delete: if isAdmin();
     }
 
     // Health / connection test rule

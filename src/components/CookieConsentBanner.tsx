@@ -52,7 +52,7 @@ const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
               <span>Privacy &amp; Cookie Notice</span>
             </div>
             <p>
-              Auction Pitch uses essential storage for game rooms and preferences, and may use Google AdSense cookies to keep the game 100% free. Read our{' '}
+              Auction Pitch uses essential storage for game rooms and preferences, Google Analytics 4 to understand site traffic, and may use Google AdSense cookies to keep the game 100% free. Read our{' '}
               <a
                 href="/privacy-policy"
                 onClick={(e) => {

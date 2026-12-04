@@ -27,7 +27,7 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
   '/privacy-policy': {
     slug: '/privacy-policy',
     title: 'Privacy Policy – Auction Pitch Cricket Auction Game',
-    metaDescription: 'Read the Auction Pitch Privacy Policy covering Firebase authentication, cookies, Google AdSense advertising disclosures, opt-out choices, and user data rights.',
+    metaDescription: 'Read the Auction Pitch Privacy Policy covering Firebase authentication, Google Analytics 4 measurement, cookies, Google AdSense disclosures, and user data rights.',
     h1: 'Privacy Policy',
     badge: 'Legal & Privacy',
     lastUpdated: LEGAL_LAST_UPDATED,
@@ -35,7 +35,7 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
     intro:
       'At Auction Pitch (accessible from ' +
       BASE_URL +
-      '), protecting your privacy is a core priority. This Privacy Policy explains what information is collected when you play our online IPL and cricket auction simulation game, how cookies and third-party advertising services (including Google AdSense) operate, and how you can control your preferences.',
+      '), protecting your privacy is a core priority. This Privacy Policy explains what information is collected when you play our online IPL and cricket auction simulation game, how Google Analytics 4, cookies, and third-party advertising services (including Google AdSense) operate, and how you can control your preferences.',
     sections: [
       {
         heading: '1. Information We Collect',
@@ -57,7 +57,15 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
         ],
       },
       {
-        heading: '3. Google AdSense & Third-Party Advertising Cookies',
+        heading: '3. Google Analytics 4 (Traffic & Gameplay Measurement)',
+        paragraphs: [
+          'Auction Pitch uses Google Analytics 4 (GA4), a web analytics service provided by Google LLC, to understand aggregate site traffic, popular cricket auction guides, and high-level gameplay flows (such as room creation and auction completion) so we can improve performance and user experience.',
+          'Google Analytics 4 uses first-party cookies and aggregated usage signals. We never send personally identifiable information (such as your email address, real name, or account password) to Google Analytics, and we integrate Google Consent Mode v2 so visitors in the EEA and UK or anyone selecting "Essential Only" in our Cookie Settings can decline analytics storage.',
+          'You can learn how Google uses data when you use our site at https://policies.google.com/technologies/partner-sites, and you can opt out of Google Analytics across all websites at any time using the official Google Analytics Opt-out Browser Add-on at https://tools.google.com/dlpage/gaoptout.',
+        ],
+      },
+      {
+        heading: '4. Google AdSense & Third-Party Advertising Cookies',
         paragraphs: [
           'To keep Auction Pitch 100% free to play, we may display third-party advertisements served by Google AdSense and its certified ad technology partners on content pages and post-match screens.',
           'Third-party vendors, including Google, use cookies to serve ads based on a user’s prior visits to Auction Pitch or other websites on the Internet. Google’s use of advertising cookies (including the DoubleClick cookie) enables it and its partners to serve ads to users based on their visit to this site and/or other sites on the Internet.',
@@ -65,25 +73,26 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
         ],
       },
       {
-        heading: '4. How We Use Information',
+        heading: '5. How We Use Information',
         paragraphs: [
           'We use collected information strictly to operate, improve, and protect Auction Pitch:',
         ],
         bulletPoints: [
           'Run real-time multiplayer auction rooms, solo AI simulations, and global leaderboards.',
+          'Measure aggregate traffic and page engagement via Google Analytics 4 to improve guides and game stability.',
           'Prevent spam, invalid traffic, automated abuse, and database quota exhaustion.',
           'Remember user preferences such as sound mute toggles and cookie consent choices.',
           'Respond to support messages, bug reports, or privacy requests sent to our contact email.',
         ],
       },
       {
-        heading: '5. Data Retention & Automatic Room Deletion',
+        heading: '6. Data Retention & Automatic Room Deletion',
         paragraphs: [
           'We do not sell your personal information. Temporary auction rooms and inactive lobbies are automatically deleted after 1 hour of inactivity. Profile records for signed-in Google accounts remain active so your leaderboard points persist across sessions until you request account deletion.',
         ],
       },
       {
-        heading: '6. GDPR, CCPA & Your Privacy Rights',
+        heading: '7. GDPR, CCPA & Your Privacy Rights',
         paragraphs: [
           'Depending on your location (including the European Economic Area, the United Kingdom, and California), you may have the right to access, correct, or delete personal data associated with your account, restrict or object to processing, or withdraw cookie consent at any time.',
           'To request deletion of your Auction Pitch profile and associated Firestore user document, email us at ' +
@@ -92,15 +101,15 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
         ],
       },
       {
-        heading: '7. Children’s Privacy',
+        heading: '8. Children’s Privacy',
         paragraphs: [
           'Auction Pitch is a general-audience cricket strategy game and does not knowingly collect personal information from children under the age of 13 (or the applicable digital age of consent in your jurisdiction). If you believe a child has submitted personal data through our sign-in feature, please contact us immediately so we can remove the record.',
         ],
       },
       {
-        heading: '8. Policy Updates & Contact',
+        heading: '9. Policy Updates & Contact',
         paragraphs: [
-          'We may update this Privacy Policy periodically to reflect new features, legal obligations, or advertising partner disclosures. Any changes will be posted on this page with an updated effective date. Questions can be sent directly to ' +
+          'We may update this Privacy Policy periodically to reflect new features, legal obligations, or analytics and advertising partner disclosures. Any changes will be posted on this page with an updated effective date. Questions can be sent directly to ' +
             SITE_CONTACT_EMAIL +
             '.',
         ],

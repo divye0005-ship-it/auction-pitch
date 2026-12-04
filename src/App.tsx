@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { db, auth, googleProvider, signInWithPopup, signOut, onAuthStateChanged, signInAnonymously } from './firebase';
 import { collection, query, where, getDocs, onSnapshot, limit } from 'firebase/firestore';
@@ -13,18 +13,31 @@ import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play
 import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
+import { trackEvent, trackPageView } from './lib/analytics';
+import {
+  isChunkLoadError,
+  lazyWithRetry,
+  safeGetItem,
+  safeJsonParse,
+  safeRemoveItem,
+  safeSetItem,
+  triggerGuardedChunkReload,
+} from './lib/safeRuntime';
 
-// Route & modal code splitting for faster initial page load and Core Web Vitals
-const ResultsScreen = lazy(() => import('./components/ResultsScreen'));
-const Leaderboard = lazy(() => import('./components/Leaderboard'));
-const SeoLandingPage = lazy(() => import('./seo/SeoLandingPage'));
-const SeoHubPage = lazy(() => import('./seo/SeoHubPage'));
-const LegalPage = lazy(() => import('./seo/LegalPage'));
-const HowIplMegaAuctionWorks = lazy(() => import('./pages/HowIplMegaAuctionWorks'));
-const IplAuctionRulesGuide = lazy(() => import('./pages/IplAuctionRulesGuide'));
-const IplAuctionGameFriends = lazy(() => import('./pages/IplAuctionGameFriends'));
-const CricketManagerGameOnline = lazy(() => import('./pages/CricketManagerGameOnline'));
-const AboutCreator = lazy(() => import('./pages/AboutCreator'));
+// Route & modal code splitting with automatic stale-chunk retry for zero-crash deployments
+const ResultsScreen = lazyWithRetry(() => import('./components/ResultsScreen'));
+const Leaderboard = lazyWithRetry(() => import('./components/Leaderboard'));
+const SeoLandingPage = lazyWithRetry(() => import('./seo/SeoLandingPage'));
+const SeoHubPage = lazyWithRetry(() => import('./seo/SeoHubPage'));
+const LegalPage = lazyWithRetry(() => import('./seo/LegalPage'));
+const HowIplMegaAuctionWorks = lazyWithRetry(() => import('./pages/HowIplMegaAuctionWorks'));
+const IplAuctionRulesGuide = lazyWithRetry(() => import('./pages/IplAuctionRulesGuide'));
+const IplAuctionGameFriends = lazyWithRetry(() => import('./pages/IplAuctionGameFriends'));
+const CricketManagerGameOnline = lazyWithRetry(() => import('./pages/CricketManagerGameOnline'));
+const AboutCreator = lazyWithRetry(() => import('./pages/AboutCreator'));
+const PinnedTournamentEvents = lazyWithRetry(() => import('./components/PinnedTournamentEvents'));
+const AdminReviewPanel = lazyWithRetry(() => import('./components/AdminReviewPanel'));
+const MiniAuctionPromoModal = lazyWithRetry(() => import('./components/MiniAuctionPromoModal'));
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -34,8 +47,7 @@ export default function App() {
   const [userRank, setUserRank] = useState<number | null>(null);
   const [isDarkMode, setIsDarkMode] = useState(true);
   const [isMuted, setIsMuted] = useState(() => {
-    const saved = localStorage.getItem('ipl_auction_muted');
-    return saved ? JSON.parse(saved) : false;
+    return safeJsonParse<boolean>(safeGetItem('ipl_auction_muted'), false);
   });
 
   const [lastFinishedRoomId, setLastFinishedRoomId] = useState<string | null>(null);
@@ -48,6 +60,10 @@ export default function App() {
   const [selectedTipAmount, setSelectedTipAmount] = useState<number>(50);
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
   const [showCookieSettings, setShowCookieSettings] = useState(false);
+  const [showMiniPromo, setShowMiniPromo] = useState(false);
+  const [miniPromoContext, setMiniPromoContext] = useState<'visit' | 'post_game'>('visit');
+  const [pendingOpenRoomsAfterLogin, setPendingOpenRoomsAfterLogin] = useState(false);
+  const [openMiniSelectorSignal, setOpenMiniSelectorSignal] = useState(0);
   const [appToast, setAppToast] = useState<string | null>(null);
   const appToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -91,6 +107,14 @@ export default function App() {
     enabled: currentPath === '/',
   });
 
+  // Send GA4 virtual page_view on initial load and SPA route changes after route title updates
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      trackPageView(currentPath, document.title);
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [currentPath]);
+
   const copyToClipboard = async () => {
     try {
       await navigator.clipboard.writeText('https://auctionpitch.vercel.app/');
@@ -113,32 +137,90 @@ export default function App() {
 
   useEffect(() => {
     if (room?.status === 'finished' && room.roomId !== lastFinishedRoomId) {
-      setShowSupportModal(true);
       setLastFinishedRoomId(room.roomId);
+      if (!room.isTournament) {
+        setMiniPromoContext('post_game');
+        setShowMiniPromo(true);
+      }
+      trackEvent('auction_completed', {
+        mode: room.isTournament ? 'mini_auction_tournament' : room.roomId.startsWith('solo_') ? 'solo_bot' : 'multiplayer',
+        players_count: Object.keys(room.players || {}).length,
+      });
     }
-  }, [room?.status, room?.roomId, lastFinishedRoomId]);
+  }, [room?.status, room?.roomId, room?.isTournament, lastFinishedRoomId]);
+
+  // Show IPL Mini Auction promotional popup once per browser session on landing
+  useEffect(() => {
+    if (loading || room || currentPath !== '/') return;
+    try {
+      if (sessionStorage.getItem('auctionpitch_mini_promo_seen')) return;
+      const timer = window.setTimeout(() => {
+        setMiniPromoContext('visit');
+        setShowMiniPromo(true);
+        try {
+          sessionStorage.setItem('auctionpitch_mini_promo_seen', '1');
+        } catch {}
+      }, 900);
+      return () => window.clearTimeout(timer);
+    } catch {
+      return;
+    }
+  }, [loading, room, currentPath]);
+
+  // Auto-open Rooms view after Google sign-in if user clicked Book Pass from promo banner
+  useEffect(() => {
+    if (user && pendingOpenRoomsAfterLogin) {
+      setPendingOpenRoomsAfterLogin(false);
+      setCurrentView('rooms');
+      setOpenMiniSelectorSignal((n) => n + 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [user, pendingOpenRoomsAfterLogin]);
   const [showQR, setShowQR] = useState(false);
   const [resumableRoom, setResumableRoom] = useState<Room | null>(null);
   const [latestPublicRoom, setLatestPublicRoom] = useState<Room | null>(null);
   const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
 
   useEffect(() => {
-    const handleError = (event: ErrorEvent | PromiseRejectionEvent) => {
-      console.error('Global error caught:', event);
-      setShowBetaError(true);
+    const handleError = (event: ErrorEvent) => {
+      const errObj = event.error || event.message || '';
+      if (isChunkLoadError(errObj)) {
+        triggerGuardedChunkReload();
+        return;
+      }
+      // Ignore non-fatal third-party script errors (ad blockers, analytics, extensions, ResizeObserver)
+      const msg = typeof event.message === 'string' ? event.message : '';
+      if (
+        !msg ||
+        msg === 'Script error.' ||
+        /ResizeObserver|adsbygoogle|googletagmanager|gtag|WebSocket|HMR/i.test(msg)
+      ) {
+        return;
+      }
+      console.error('Runtime error caught:', event.error || msg);
+    };
+
+    const handleRejection = (event: PromiseRejectionEvent) => {
+      if (isChunkLoadError(event.reason)) {
+        event.preventDefault();
+        triggerGuardedChunkReload();
+        return;
+      }
+      // Log transient async rejections without blocking the entire UI with an error overlay
+      console.warn('Unhandled promise rejection:', event.reason);
     };
 
     window.addEventListener('error', handleError);
-    window.addEventListener('unhandledrejection', handleError);
+    window.addEventListener('unhandledrejection', handleRejection);
 
     return () => {
       window.removeEventListener('error', handleError);
-      window.removeEventListener('unhandledrejection', handleError);
+      window.removeEventListener('unhandledrejection', handleRejection);
     };
   }, []);
 
   const [guestGamePlayed, setGuestGamePlayed] = useState(() => {
-    return localStorage.getItem('ipl_guest_played') === 'true';
+    return safeGetItem('ipl_guest_played') === 'true';
   });
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -150,7 +232,7 @@ export default function App() {
     if (isMuted && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
-    localStorage.setItem('ipl_auction_muted', JSON.stringify(isMuted));
+    safeSetItem('ipl_auction_muted', JSON.stringify(isMuted));
   }, [isMuted]);
 
   const handleUpdateProfile = async () => {
@@ -193,7 +275,7 @@ export default function App() {
   const [isCreating, setIsCreating] = useState(false);
   const [createOptions, setCreateOptions] = useState({ players: 5, timer: 15, isPublic: true, includeBots: false });
   const [publicRooms, setPublicRooms] = useState<Room[]>([]);
-  const [currentView, setCurrentView] = useState<'play' | 'rooms' | 'leaderboard' | 'profile'>('play');
+  const [currentView, setCurrentView] = useState<'play' | 'rooms' | 'leaderboard' | 'profile' | 'review'>('play');
 
   const testVoice = () => {
     if (!window.speechSynthesis) return;
@@ -275,7 +357,7 @@ export default function App() {
     const fetchRoomsInfo = async () => {
       try {
         // FAST PATH: use localStorage to resume room
-        const savedRoomId = localStorage.getItem('activeRoomId');
+        const savedRoomId = safeGetItem('activeRoomId');
         if (savedRoomId) {
           const roomData = await dbService.getRoom(savedRoomId);
           if (roomData && ['waiting', 'active'].includes(roomData.status)) {
@@ -284,7 +366,7 @@ export default function App() {
               return;
             }
           } else {
-            localStorage.removeItem('activeRoomId');
+            safeRemoveItem('activeRoomId');
           }
         }
         // Discover latest waiting public room (uses 60s cache, quota-safe)
@@ -305,7 +387,7 @@ export default function App() {
 
   useEffect(() => {
     if (room?.roomId && ['waiting', 'active'].includes(room.status)) {
-      localStorage.setItem('activeRoomId', room.roomId);
+      safeSetItem('activeRoomId', room.roomId);
     }
   }, [room?.roomId, room?.status]);
 
@@ -315,7 +397,7 @@ export default function App() {
         if (updatedRoom) {
           setRoom(updatedRoom);
         } else {
-          localStorage.removeItem('activeRoomId');
+          safeRemoveItem('activeRoomId');
           setRoom(null);
         }
       });
@@ -378,6 +460,7 @@ export default function App() {
     setLoginError(null);
     try {
       await signInWithPopup(auth, googleProvider);
+      trackEvent('login', { method: 'google' });
     } catch (error: any) {
       if (error.code === 'auth/cancelled-popup-request' || error.code === 'auth/popup-closed-by-user') {
         // User cancelled or closed the popup, don't log an error or show message
@@ -400,6 +483,7 @@ export default function App() {
     setLoginError(null);
     try {
       await signInAnonymously(auth);
+      trackEvent('login', { method: 'guest' });
     } catch (error: any) {
       console.error('Guest login error:', error);
       if (error.code === 'auth/admin-restricted-operation') {
@@ -438,7 +522,7 @@ export default function App() {
 
   useEffect(() => {
     if (room?.status === 'finished' && user?.role === 'guest') {
-      localStorage.setItem('ipl_guest_played', 'true');
+      safeSetItem('ipl_guest_played', 'true');
       setGuestGamePlayed(true);
     }
   }, [room?.status, user?.role]);
@@ -480,6 +564,11 @@ export default function App() {
       };
       await dbService.createRoom(newRoom);
       setRoom(newRoom);
+      trackEvent('room_created', {
+        is_public: createOptions.isPublic,
+        players_count: createOptions.players,
+        timer_seconds: createOptions.timer,
+      });
     } catch (error) {
       console.error('Failed to create room:', error);
       showToast('Failed to create room. Please try again.');
@@ -531,6 +620,7 @@ export default function App() {
       };
       await dbService.createRoom(newRoom);
       setRoom(newRoom);
+      trackEvent('solo_auction_started', { mode: 'solo_bot' });
     } catch (error) {
       console.error('Failed to start solo game:', error);
       showToast('Failed to start solo game. Please try again.');
@@ -550,10 +640,11 @@ export default function App() {
       showToast("Room not found! Check the 6-character room code.");
       return;
     }
-    const playersArr = Object.values(existingRoom.players);
+    const existingPlayers = existingRoom.players || {};
+    const playersArr = Object.values(existingPlayers);
     
     // If already in room, just set it and return
-    if (existingRoom.players[user.uid]) {
+    if (existingPlayers[user.uid]) {
       setRoom(existingRoom);
       return;
     }
@@ -566,10 +657,11 @@ export default function App() {
     await dbService.joinRoom(existingRoom.roomId, user);
     setRoom({ 
       ...existingRoom, 
-      players: { ...existingRoom.players, [user.uid]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL } },
-      squads: { ...existingRoom.squads, [user.uid]: [] },
-      purses: { ...existingRoom.purses, [user.uid]: 10000 }
+      players: { ...existingPlayers, [user.uid]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL } },
+      squads: { ...(existingRoom.squads || {}), [user.uid]: [] },
+      purses: { ...(existingRoom.purses || {}), [user.uid]: 10000 }
     });
+    trackEvent('room_joined', { is_public: Boolean(existingRoom.isPublic) });
   };
 
   const handleJoinRoom = async () => {
@@ -577,11 +669,49 @@ export default function App() {
     await handleJoinRoomById(joinCode);
   };
 
+  const handleEnterLiveTournament = async (roomId: string) => {
+    if (!user) {
+      setPendingOpenRoomsAfterLogin(true);
+      await handleLogin();
+      return;
+    }
+    try {
+      const liveRoom = await dbService.getRoom(roomId);
+      if (!liveRoom) {
+        showToast('The live Mini Auction room has not launched yet. Starts 12 Dec at 12:00 PM IST!');
+        return;
+      }
+      if (!liveRoom.players?.[user.uid] && !isAdmin) {
+        showToast('Only confirmed franchise ticket holders can enter this official tournament room.');
+        return;
+      }
+      setRoom(liveRoom);
+    } catch (err) {
+      console.error('Failed to enter live tournament:', err);
+      showToast('Could not connect to live tournament room. Please try again.');
+    }
+  };
+
+  const handlePromoBookNow = () => {
+    setShowMiniPromo(false);
+    if (room) {
+      setRoom(null);
+    }
+    if (!user) {
+      setPendingOpenRoomsAfterLogin(true);
+      handleLogin();
+      return;
+    }
+    setCurrentView('rooms');
+    setOpenMiniSelectorSignal((n) => n + 1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleLeaveRoom = async () => {
     if (!room || !user) return;
-    const playersArr = Object.values(room.players) as any[];
+    const playersArr = Object.values(room.players || {}) as any[];
     const humanPlayers = playersArr.filter(p => !p.isBot);
-    localStorage.removeItem('activeRoomId');
+    safeRemoveItem('activeRoomId');
     if (room.hostId === user.uid && room.status === 'waiting' && humanPlayers.length <= 1) {
       await dbService.deleteRoom(room.roomId).catch(() => {});
     } else {
@@ -592,7 +722,7 @@ export default function App() {
 
   const handleVoteTerminate = async () => {
     if (!room || !user) return;
-    const humanPlayers = (Object.values(room.players) as any[]).filter(p => !p.isBot);
+    const humanPlayers = (Object.values(room.players || {}) as any[]).filter(p => !p.isBot);
     
     if (humanPlayers.length === 1) {
       // Solo play: terminate immediately
@@ -604,7 +734,7 @@ export default function App() {
 
   useEffect(() => {
     if (room && room.status === 'active') {
-      const humanPlayers = (Object.values(room.players) as any[]).filter(p => !p.isBot);
+      const humanPlayers = (Object.values(room.players || {}) as any[]).filter(p => !p.isBot);
       const votes = room.terminateVotes || [];
       if (votes.length >= humanPlayers.length && humanPlayers.length > 0) {
         dbService.terminateRoom(room.roomId);
@@ -884,6 +1014,21 @@ export default function App() {
               ))}
             </div>
 
+            {/* Live Pinned IPL Mini & Mega Auction Events visible directly on Landing Page for Reels visitors */}
+            <div className="mt-16 w-full text-left">
+              <Suspense fallback={null}>
+                <PinnedTournamentEvents
+                  user={null}
+                  onRequireLogin={() => {
+                    setPendingOpenRoomsAfterLogin(true);
+                    handleLogin();
+                  }}
+                  onEnterLiveTournament={handleEnterLiveTournament}
+                  onNotify={showToast}
+                />
+              </Suspense>
+            </div>
+
             {/* Public Cricket Auction Knowledge Base & SEO Guides */}
             <div className="mt-16 w-full max-w-4xl p-6 sm:p-8 rounded-3xl bg-white/5 border border-white/10 text-center">
               <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base</span>
@@ -1038,6 +1183,20 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-4">
+              {isAdmin && (
+                <button
+                  onClick={() => setCurrentView('review')}
+                  className={`flex items-center gap-2 px-5 py-3.5 rounded-2xl border font-black text-xs uppercase tracking-wider transition-all ${
+                    currentView === 'review'
+                      ? 'bg-emerald-400 text-black border-emerald-400'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300 hover:bg-emerald-500/25'
+                  }`}
+                  title="Admin Payment Review Console"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Review</span>
+                </button>
+              )}
               <button 
                 onClick={() => {
                   setSelectedTipAmount(50);
@@ -1330,12 +1489,22 @@ export default function App() {
                   </div>
                 </div>
               </div>
+            ) : isAdmin && currentView === 'review' ? (
+              <Suspense fallback={routeFallback}>
+                <AdminReviewPanel
+                  user={user}
+                  onLaunchedRoom={(launchedRoom) => {
+                    setRoom(launchedRoom);
+                  }}
+                  onNotify={showToast}
+                />
+              </Suspense>
             ) : currentView === 'rooms' ? (
               <div className="bento-item glass-dark">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
                   <div>
                     <h2 className="text-3xl font-black uppercase tracking-tighter font-display">Public Auctions</h2>
-                    <p className="text-[11px] font-bold text-slate-500 mt-1">Inactive rooms are automatically deleted after 1 hr</p>
+                    <p className="text-[11px] font-bold text-slate-500 mt-1">Pinned official tournaments &amp; live public rooms (inactive rooms auto-delete after 1 hr)</p>
                   </div>
                   <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
                     <button 
@@ -1353,6 +1522,20 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* Pinned #1 (IPL Mini Auction 2026) & Pinned #2 (IPL Mega Auction) Highlighted Room Cards */}
+                <Suspense fallback={null}>
+                  <PinnedTournamentEvents
+                    user={user}
+                    onRequireLogin={() => {
+                      setPendingOpenRoomsAfterLogin(true);
+                      handleLogin();
+                    }}
+                    onEnterLiveTournament={handleEnterLiveTournament}
+                    onNotify={showToast}
+                    openSelectorSignal={openMiniSelectorSignal}
+                  />
+                </Suspense>
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   <AnimatePresence mode="popLayout">
@@ -1384,12 +1567,12 @@ export default function App() {
                               </button>
                             )}
                             <div className="flex -space-x-3">
-                              {(Object.values(r.players) as any[]).slice(0, 3).map((p) => (
+                              {(Object.values(r.players || {}) as any[]).slice(0, 3).map((p) => (
                                 <img key={p.uid} src={p.photoURL} className="w-8 h-8 rounded-full border-2 border-[#050505]" alt="" />
                               ))}
-                              {Object.values(r.players).length > 3 && (
+                              {Object.values(r.players || {}).length > 3 && (
                                 <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-[#050505] flex items-center justify-center text-[10px] font-black">
-                                  +{Object.values(r.players).length - 3}
+                                  +{Object.values(r.players || {}).length - 3}
                                 </div>
                               )}
                             </div>
@@ -1399,7 +1582,7 @@ export default function App() {
                         <div className="flex items-center justify-between mb-6">
                           <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
                             <Users className="w-4 h-4" />
-                            {Object.values(r.players).length}/{r.playersCount}
+                            {Object.values(r.players || {}).length}/{r.playersCount}
                           </div>
                           <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
                             <Play className="w-4 h-4" />
@@ -1445,7 +1628,7 @@ export default function App() {
                           <div className="text-left">
                             <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.3em] mb-1 block">Active Session Found</span>
                             <h3 className="text-2xl font-black uppercase tracking-tight text-white">Resume Your Auction</h3>
-                            <p className="text-slate-400 font-bold text-xs">Room: {resumableRoom.roomId} • {Object.keys(resumableRoom.players).length} Players</p>
+                            <p className="text-slate-400 font-bold text-xs">Room: {resumableRoom.roomId} • {Object.keys(resumableRoom.players || {}).length} Players</p>
                           </div>
                         </div>
                         <button 
@@ -1472,7 +1655,7 @@ export default function App() {
                           <div className="text-left">
                             <span className="text-[10px] font-black text-orange-400 uppercase tracking-[0.3em] mb-1 block">Recent Public Auction</span>
                             <h3 className="text-2xl font-black uppercase tracking-tight text-white">Join {latestPublicRoom.title || 'Live Room'}</h3>
-                            <p className="text-slate-400 font-bold text-xs">Room ID: {latestPublicRoom.roomId} • {Object.keys(latestPublicRoom.players).length}/{latestPublicRoom.playersCount} Players</p>
+                            <p className="text-slate-400 font-bold text-xs">Room ID: {latestPublicRoom.roomId} • {Object.keys(latestPublicRoom.players || {}).length}/{latestPublicRoom.playersCount} Players</p>
                           </div>
                         </div>
                         <button 
@@ -1832,6 +2015,18 @@ export default function App() {
                 </div>
                 <span className="text-[9px] font-black uppercase tracking-widest">Profile</span>
               </button>
+
+              {isAdmin && (
+                <button
+                  onClick={() => setCurrentView('review')}
+                  className={`flex flex-col items-center gap-1 transition-all ${currentView === 'review' ? 'text-emerald-400' : 'text-slate-500'}`}
+                >
+                  <div className={`p-2 rounded-xl ${currentView === 'review' ? 'bg-emerald-400/10' : ''}`}>
+                    <ShieldCheck className="w-6 h-6" />
+                  </div>
+                  <span className="text-[9px] font-black uppercase tracking-widest">Review</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1982,6 +2177,11 @@ export default function App() {
                 allPlayers={IPL_PLAYERS} 
                 onHome={() => setRoom(null)}
                 onShowSupport={() => setShowSupportModal(true)}
+                onOpenMiniAuction={() => {
+                  setRoom(null);
+                  setCurrentView('rooms');
+                  setOpenMiniSelectorSignal((n) => n + 1);
+                }}
               />
             </Suspense>
           )}
@@ -2431,6 +2631,16 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Promotional Popup Banner: Shown on Visit & After Normal Auction Completion */}
+      <Suspense fallback={null}>
+        <MiniAuctionPromoModal
+          isOpen={showMiniPromo}
+          triggerContext={miniPromoContext}
+          onClose={() => setShowMiniPromo(false)}
+          onBookNow={handlePromoBookNow}
+        />
+      </Suspense>
 
       {/* Global GDPR/AdSense Cookie Consent Banner */}
       <CookieConsentBanner

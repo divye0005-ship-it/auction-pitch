@@ -15,14 +15,20 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
   const [isCopied, setIsCopied] = useState(false);
   const [lobbyNotice, setLobbyNotice] = useState<string | null>(null);
   const isHost = room.hostId === user.uid;
-  const playersArr = Object.values(room.players) as any[];
+  const playersMap = room.players || {};
+  const playersArr = Object.values(playersMap) as any[];
   const visiblePlayers = playersArr.slice(0, 50);
-  const currentUserInRoom = room.players[user.uid];
+  const currentUserInRoom = playersMap[user.uid];
 
-  const handleCopyCode = () => {
-    navigator.clipboard.writeText(room.roomId);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(room.roomId);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      setLobbyNotice(`Room code: ${room.roomId}`);
+      setTimeout(() => setLobbyNotice(null), 3500);
+    }
   };
 
   const startAuction = async () => {

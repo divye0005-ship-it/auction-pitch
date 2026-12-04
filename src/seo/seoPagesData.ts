@@ -1,4 +1,5 @@
 import { HIGH_IMPRESSION_SEO_PAGES } from './highImpressionSeoPages';
+import { TOURNAMENT_SEO_PAGES } from './tournamentSeoPages';
 
 export interface FaqItem {
   question: string;
@@ -62,6 +63,7 @@ export interface SeoPageData {
 export const BASE_URL = 'https://auctionpitch.vercel.app';
 
 export const SEO_PAGES: Record<string, SeoPageData> = {
+  ...TOURNAMENT_SEO_PAGES,
   ...HIGH_IMPRESSION_SEO_PAGES,
 
   '/ipl-auction-game': {
@@ -1410,6 +1412,18 @@ export const SEO_PAGES: Record<string, SeoPageData> = {
 export const SEO_SLUGS = Object.keys(SEO_PAGES);
 
 export const SEO_CATEGORIES = [
+  {
+    name: 'IPL Auction 2026 & Live Events',
+    description: 'Official 10-team IPL Mini Auction 2026, IPL Auction 2027 mock prep, Mega IPL Auction hub, and how-to-play guides.',
+    slugs: [
+      '/ipl-auction-2026',
+      '/ipl-auction-2027',
+      '/mega-ipl-auction',
+      '/free-ipl-auction-game',
+      '/real-ipl-auction',
+      '/how-to-play-ipl-auction',
+    ],
+  },
   {
     name: 'IPL Auction Game',
     description: 'Play and master the core IPL auction mechanics, live timer bidding, comparisons, and purse management.',

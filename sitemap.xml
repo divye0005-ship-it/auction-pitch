@@ -16,6 +16,44 @@
     <priority>0.9</priority>
   </url>
 
+  <!-- Live Event & High-Intent 2026/2027 IPL Auction Pages -->
+  <url>
+    <loc>https://auctionpitch.vercel.app/ipl-auction-2026</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://auctionpitch.vercel.app/ipl-auction-2027</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://auctionpitch.vercel.app/mega-ipl-auction</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://auctionpitch.vercel.app/free-ipl-auction-game</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://auctionpitch.vercel.app/real-ipl-auction</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://auctionpitch.vercel.app/how-to-play-ipl-auction</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
+  </url>
+
   <!-- High-Priority Search Queries (GSC High Impressions) -->
   <url>
     <loc>https://auctionpitch.vercel.app/ipl-auction-game</loc>

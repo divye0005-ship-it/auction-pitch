@@ -297,9 +297,12 @@ function injectRouteSeo(
 
 export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
   let outDir = 'dist';
-  const validClientId = /^ca-pub-\d{10,}$/.test(adSenseClientId.trim())
-    ? adSenseClientId.trim()
-    : '';
+  const cleanedId = adSenseClientId.trim();
+  const validClientId = /^ca-pub-\d{10,}$/.test(cleanedId)
+    ? cleanedId
+    : /^pub-\d{10,}$/.test(cleanedId)
+      ? `ca-${cleanedId}`
+      : '';
 
   return {
     name: 'prerender-seo-routes',

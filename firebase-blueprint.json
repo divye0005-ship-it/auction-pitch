@@ -9,7 +9,8 @@
         "displayName": { "type": "string" },
         "photoURL": { "type": "string" },
         "email": { "type": "string" },
-        "role": { "type": "string", "enum": ["admin", "user"] },
+        "role": { "type": "string", "enum": ["admin", "user", "guest"] },
+        "totalWinnings": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "email"]
@@ -32,10 +33,11 @@
     },
     "Room": {
       "title": "Room",
-      "description": "Auction room state.",
+      "description": "Auction room state including optional official tournament settings.",
       "type": "object",
       "properties": {
         "roomId": { "type": "string" },
+        "title": { "type": "string" },
         "hostId": { "type": "string" },
         "playersCount": { "type": "number" },
         "revealTimer": { "type": "number" },
@@ -50,6 +52,15 @@
         "purses": { "type": "object" },
         "auctionedPlayerIds": { "type": "array", "items": { "type": "string" } },
         "skipVotes": { "type": "array", "items": { "type": "string" } },
+        "terminateVotes": { "type": "array", "items": { "type": "string" } },
+        "isTournament": { "type": "boolean" },
+        "eventId": { "type": "string" },
+        "purseLimit": { "type": "number" },
+        "minSquadSize": { "type": "number" },
+        "maxSquadSize": { "type": "number" },
+        "maxOverseas": { "type": "number" },
+        "prizeLabel": { "type": "string" },
+        "teamAssignments": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "lastActivityAt": { "type": "string", "format": "date-time" }
       },
@@ -67,6 +78,51 @@
         "reactions": { "type": "object" }
       },
       "required": ["userId", "userName", "text", "timestamp"]
+    },
+    "TournamentEvent": {
+      "title": "TournamentEvent",
+      "description": "Public, PII-free single-document state for live scheduled IPL Mini/Mega Auction events.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string" },
+        "title": { "type": "string" },
+        "startTimeIso": { "type": "string" },
+        "status": { "type": "string", "enum": ["booking_open", "live", "completed"] },
+        "liveRoomId": { "type": "string" },
+        "originalPrice": { "type": "number" },
+        "dealPrice": { "type": "number" },
+        "prizeLabel": { "type": "string" },
+        "purseCrore": { "type": "number" },
+        "minSquadSize": { "type": "number" },
+        "maxSquadSize": { "type": "number" },
+        "maxOverseas": { "type": "number" },
+        "seats": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["eventId", "title", "startTimeIso", "status", "originalPrice", "dealPrice", "prizeLabel", "purseCrore", "minSquadSize", "maxSquadSize", "maxOverseas", "seats", "updatedAt"]
+    },
+    "EventBooking": {
+      "title": "EventBooking",
+      "description": "Private ticket booking claim with UPI reference for admin manual review.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string" },
+        "eventId": { "type": "string" },
+        "teamCode": { "type": "string", "enum": ["RCB", "MI", "KKR", "RR", "GT", "PBKS", "DC", "CSK", "SRH", "LSG"] },
+        "slotNumber": { "type": "number" },
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "utr": { "type": "string" },
+        "amountPaid": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_review", "approved", "rejected"] },
+        "claimedAt": { "type": "number" },
+        "reviewedAt": { "type": "number" },
+        "rejectionReason": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "eventId", "teamCode", "slotNumber", "userId", "userName", "amountPaid", "status", "claimedAt"]
     }
   },
   "firestore": {
@@ -85,6 +141,14 @@
     "/rooms/{roomId}/messages/{messageId}": {
       "schema": "Message",
       "description": "Room chat messages."
+    },
+    "/events/{eventId}": {
+      "schema": "TournamentEvent",
+      "description": "Public, PII-free single-doc availability state for scheduled tournament events."
+    },
+    "/eventBookings/{bookingId}": {
+      "schema": "EventBooking",
+      "description": "Private ticket payment claims readable only by the booking owner and admin."
     }
   }
 }
