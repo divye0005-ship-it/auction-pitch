@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Clock,
   CheckCircle2,
@@ -15,10 +15,11 @@ import {
   Gift,
 } from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
-import { IPL_TEAMS, IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import { IPL_TEAMS, IPL_TEAM_MAP, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
 import {
   eventService,
   formatEventStartLabel,
+  getEventStartTimeMs,
   getEventWaveMetrics,
   getTeamAvailability,
   getUserTicketInEvent,
@@ -66,6 +67,9 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
   const [refreshing, setRefreshing] = useState(false);
   const [activeModalEventId, setActiveModalEventId] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [claimingFreeTeam, setClaimingFreeTeam] = useState<IplTeamCode | null>(null);
+  const [autoStartingEventId, setAutoStartingEventId] = useState<string | null>(null);
+  const autoStartedIdsRef = useRef<Set<string>>(new Set());
   const [checkoutTeam, setCheckoutTeam] = useState<{
     eventId: string;
     code: IplTeamCode;
@@ -104,6 +108,106 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     }, 1000);
     return () => window.clearInterval(id);
   }, []);
+
+  // Automatically start scheduled auctions the exact moment their scheduled time arrives
+  useEffect(() => {
+    if (!user?.uid || pinnedEvents.length === 0) return;
+    const userIsAdmin = isAdminEmail(user.email);
+
+    for (const ev of pinnedEvents) {
+      if (ev.status !== 'booking_open') continue;
+      if (autoStartedIdsRef.current.has(ev.eventId)) continue;
+
+      const startMs = getEventStartTimeMs(ev);
+      if (!startMs || nowTick < startMs) continue;
+
+      const hasTicket = Boolean(getUserTicketInEvent(ev, user.uid));
+      if (!hasTicket && !userIsAdmin) continue;
+
+      autoStartedIdsRef.current.add(ev.eventId);
+      setAutoStartingEventId(ev.eventId);
+
+      eventService
+        .autoStartScheduledEventIfDue(ev.eventId, user)
+        .then((res) => {
+          if (!res) {
+            // If 0 seats booked or not ready yet, allow retrying once someone books
+            autoStartedIdsRef.current.delete(ev.eventId);
+            return;
+          }
+          setPinnedEvents((prev) =>
+            prev.map((item) => (item.eventId === res.event.eventId ? res.event : item))
+          );
+          if (hasTicket) {
+            setActiveModalEventId(null);
+            onNotify?.(`${res.event.title} has started on time! Entering live auction...`);
+            onEnterLiveTournament(res.room.roomId);
+          } else {
+            onNotify?.(`${res.event.title} auto-started on time (Room ${res.room.roomId})!`);
+          }
+        })
+        .catch(() => {
+          autoStartedIdsRef.current.delete(ev.eventId);
+        })
+        .finally(() => {
+          setAutoStartingEventId((cur) => (cur === ev.eventId ? null : cur));
+        });
+    }
+  }, [nowTick, pinnedEvents, user?.uid, user?.email]);
+
+  const handleInstantFreeClaim = async (ev: TournamentEventDoc, teamCode: IplTeamCode) => {
+    if (!user) {
+      setActiveModalEventId(null);
+      onRequireLogin();
+      return;
+    }
+    setClaimingFreeTeam(teamCode);
+    try {
+      const { event: updatedEvent, ticket } = await eventService.claimTeamTicket(
+        teamCode,
+        user,
+        'FREE_ENTRY',
+        ev.eventId
+      );
+      setPinnedEvents((prev) =>
+        prev.map((item) => (item.eventId === updatedEvent.eventId ? updatedEvent : item))
+      );
+
+      // If auction is already live, jump straight into the live room
+      if (updatedEvent.status === 'live' && updatedEvent.liveRoomId) {
+        setActiveModalEventId(null);
+        onNotify?.(`${ticket.teamCode} Free Pass auto-confirmed! Entering live auction...`);
+        onEnterLiveTournament(updatedEvent.liveRoomId);
+        return;
+      }
+
+      // If scheduled start time has already arrived, auto-start immediately and enter
+      const startMs = getEventStartTimeMs(updatedEvent);
+      if (startMs > 0 && Date.now() >= startMs) {
+        const started = await eventService.autoStartScheduledEventIfDue(updatedEvent.eventId, user);
+        if (started) {
+          autoStartedIdsRef.current.add(updatedEvent.eventId);
+          setPinnedEvents((prev) =>
+            prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
+          );
+          setActiveModalEventId(null);
+          onNotify?.(`${ticket.teamCode} Free Pass auto-confirmed! Auction is LIVE — entering now...`);
+          onEnterLiveTournament(started.room.roomId);
+          return;
+        }
+      }
+
+      onNotify?.(
+        `${ticket.teamCode} Free Pass (Seat #${ticket.slotNumber}) auto-confirmed! Starts automatically on ${formatEventStartLabel(
+          updatedEvent.startTimeIso
+        )}.`
+      );
+    } catch (err: any) {
+      onNotify?.(err?.message || 'Could not claim free pass right now. Please try again.');
+    } finally {
+      setClaimingFreeTeam(null);
+    }
+  };
 
   const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -195,10 +299,14 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                       <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-500 text-white animate-pulse">
                         LIVE NOW
                       </span>
+                    ) : autoStartingEventId === ev.eventId ? (
+                      <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-cyan-400 text-black animate-pulse">
+                        STARTING...
+                      </span>
                     ) : (
                       <span className="text-[11px] font-mono font-bold text-amber-300 tabular-nums">
                         {countdown.isLiveTime
-                          ? 'Starting Soon'
+                          ? 'Auto-Starting...'
                           : `${pad(countdown.days)}d:${pad(countdown.hours)}h:${pad(countdown.minutes)}m:${pad(countdown.seconds)}s`}
                       </span>
                     )}
@@ -577,7 +685,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                           ) : availability.canBook && availability.nextSlotNumber ? (
                             <button
                               type="button"
-                              disabled={Boolean(modalActiveTicket)}
+                              disabled={Boolean(modalActiveTicket) || claimingFreeTeam !== null}
                               onClick={() => {
                                 if (!user) {
                                   setActiveModalEventId(null);
@@ -588,6 +696,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                                   onNotify?.(
                                     `You already hold ${modalActiveTicket.teamCode} (Seat #${modalActiveTicket.slotNumber}).`
                                   );
+                                  return;
+                                }
+                                // Free tickets auto-confirm immediately with 1 tap (zero checkout modal)
+                                if (isFree) {
+                                  handleInstantFreeClaim(modalEvent, team.code);
                                   return;
                                 }
                                 setCheckoutTeam({
@@ -602,11 +715,13 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                                   : 'bg-gradient-to-r from-amber-400 to-yellow-500'
                               }`}
                             >
-                              {isFree
-                                ? isLive
-                                  ? 'Join Live · FREE'
-                                  : 'Claim · FREE'
-                                : `Get Pass · ₹${modalEvent.dealPrice}`}
+                              {claimingFreeTeam === team.code
+                                ? 'Confirming...'
+                                : isFree
+                                  ? isLive
+                                    ? 'Join Live · FREE'
+                                    : 'Claim · FREE'
+                                  : `Get Pass · ₹${modalEvent.dealPrice}`}
                             </button>
                           ) : (
                             <div className="w-full py-2 px-3 rounded-xl bg-white/5 text-slate-400 text-xs font-semibold text-center inline-flex items-center justify-center gap-1">

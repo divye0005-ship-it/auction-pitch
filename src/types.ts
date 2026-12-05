@@ -55,6 +55,7 @@ export interface TournamentEventDoc {
   auctionType?: 'mini' | 'mega';
   isPinned?: boolean;
   startTimeIso: string;
+  startTimeMs?: number;
   status: 'booking_open' | 'live' | 'completed';
   liveRoomId?: string | null;
   originalPrice: number;

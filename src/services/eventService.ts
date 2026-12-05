@@ -20,7 +20,7 @@ import {
   TournamentEventDoc,
   UserProfile,
 } from '../types';
-import { IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import { IPL_TEAMS, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
 import { safeGetItem, safeJsonParse, safeSetItem } from '../lib/safeRuntime';
 import { dbService } from './dbService';
 
@@ -29,6 +29,31 @@ const EVENT_CACHE_TTL_MS = 45 * 1000; // 45s cache keeps viral visits quota-safe
 
 let memoryEventsCache: { data: TournamentEventDoc[]; fetchedAt: number } | null = null;
 let inFlightEventsFetch: Promise<TournamentEventDoc[]> | null = null;
+const inFlightAutoStarts = new Map<
+  string,
+  Promise<{ event: TournamentEventDoc; room: Room; startedByMe: boolean } | null>
+>();
+
+export function deriveDeterministicRoomId(eventId: string, auctionType?: 'mini' | 'mega'): string {
+  if (eventId === MINI_AUCTION_CONFIG.eventId) {
+    return MINI_AUCTION_CONFIG.liveRoomCode;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < eventId.length; i++) {
+    hash ^= eventId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const code = (hash >>> 0).toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
+  return `${auctionType === 'mega' ? 'MG' : 'MN'}${code}`;
+}
+
+export function getEventStartTimeMs(ev: Pick<TournamentEventDoc, 'startTimeIso' | 'startTimeMs'>): number {
+  if (typeof ev.startTimeMs === 'number' && !Number.isNaN(ev.startTimeMs)) {
+    return ev.startTimeMs;
+  }
+  const parsed = new Date(ev.startTimeIso).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
 
 function createEmptySeats(): Record<string, EventTicketSlot | null> {
   const seats: Record<string, EventTicketSlot | null> = {};
@@ -46,6 +71,7 @@ export function buildDefaultMiniEventDoc(): TournamentEventDoc {
     auctionType: 'mini',
     isPinned: true,
     startTimeIso: MINI_AUCTION_CONFIG.startTimeIso,
+    startTimeMs: new Date(MINI_AUCTION_CONFIG.startTimeIso).getTime(),
     status: 'booking_open',
     liveRoomId: null,
     originalPrice: MINI_AUCTION_CONFIG.originalPrice,
@@ -64,12 +90,14 @@ export function buildDefaultMiniEventDoc(): TournamentEventDoc {
 function normalizeEventDoc(raw: Partial<TournamentEventDoc>, fallbackId?: string): TournamentEventDoc {
   const base = buildDefaultMiniEventDoc();
   const dealPrice = raw.dealPrice === 0 ? 0 : 9;
-  return {
+  const startTimeIso = raw.startTimeIso || base.startTimeIso;
+  const normalized: TournamentEventDoc = {
     ...base,
     ...raw,
     eventId: raw.eventId || fallbackId || base.eventId,
     auctionType: raw.auctionType === 'mega' ? 'mega' : 'mini',
     isPinned: raw.isPinned !== undefined ? raw.isPinned : true,
+    startTimeIso,
     dealPrice,
     originalPrice: raw.originalPrice !== undefined ? raw.originalPrice : dealPrice === 0 ? 0 : 49,
     seats: {
@@ -78,6 +106,12 @@ function normalizeEventDoc(raw: Partial<TournamentEventDoc>, fallbackId?: string
     },
     updatedAt: raw.updatedAt || Date.now(),
   };
+  if (typeof raw.startTimeMs === 'number') {
+    normalized.startTimeMs = raw.startTimeMs;
+  } else {
+    normalized.startTimeMs = new Date(startTimeIso).getTime();
+  }
+  return normalized;
 }
 
 export function formatEventStartLabel(iso: string): string {
@@ -351,6 +385,7 @@ export const eventService = {
     const shortRand = Math.random().toString(36).substring(2, 6);
     const eventId = `ipl-${input.auctionType}-${Date.now().toString(36)}-${shortRand}`;
     const now = Date.now();
+    const startMs = new Date(input.startTimeIso).getTime();
 
     const newEvent: TournamentEventDoc = {
       eventId,
@@ -358,6 +393,7 @@ export const eventService = {
       auctionType: input.auctionType,
       isPinned: input.isPinned,
       startTimeIso: input.startTimeIso,
+      startTimeMs: Number.isNaN(startMs) ? now : startMs,
       status: 'booking_open',
       liveRoomId: null,
       originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
@@ -488,6 +524,7 @@ export const eventService = {
       auctionType: input.auctionType,
       isPinned: input.isPinned,
       startTimeIso: new Date(now).toISOString(),
+      startTimeMs: now,
       status: 'live',
       liveRoomId: roomId,
       originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
@@ -525,9 +562,13 @@ export const eventService = {
     const current = await this.getMiniAuctionEvent(true, eventId);
     const nextDealPrice =
       updates.dealPrice !== undefined ? updates.dealPrice : current.dealPrice === 0 ? 0 : 9;
+    const nextStartIso = updates.startTimeIso || current.startTimeIso;
+    const nextStartMs = new Date(nextStartIso).getTime();
     const updated: TournamentEventDoc = {
       ...current,
       ...updates,
+      startTimeIso: nextStartIso,
+      startTimeMs: Number.isNaN(nextStartMs) ? Date.now() : nextStartMs,
       dealPrice: nextDealPrice,
       originalPrice: nextDealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
       updatedAt: Date.now(),
@@ -636,7 +677,15 @@ export const eventService = {
         updatedAt: now,
       };
 
-      tx.set(eventRef, updatedEvent);
+      if (snap.exists()) {
+        // Only touch seats & updatedAt so non-admin rule affectedKeys().hasOnly(['seats', 'updatedAt']) always passes
+        tx.update(eventRef, {
+          seats: updatedSeats,
+          updatedAt: now,
+        });
+      } else {
+        tx.set(eventRef, updatedEvent);
+      }
       tx.set(bookingRef, {
         bookingId,
         eventId,
@@ -693,6 +742,239 @@ export const eventService = {
 
     upsertEventInCache(result.event);
     return result;
+  },
+
+  /**
+   * Automatic On-Time Auction Starter:
+   * When a scheduled event reaches its start time (`Date.now() >= startTimeMs`), the first online
+   * ticket holder (or admin) atomically transitions `events/{eventId}` from 'booking_open' -> 'live'
+   * and creates the deterministic tournament room so every ticket holder enters the SAME live room!
+   * - If only 1 human franchise is booked at start time, automatically fills remaining franchises with AI bots
+   *   so the auction ALWAYS starts smoothly on time.
+   */
+  async autoStartScheduledEventIfDue(
+    eventId: string,
+    triggerUser: UserProfile
+  ): Promise<{ event: TournamentEventDoc; room: Room; startedByMe: boolean } | null> {
+    if (!triggerUser?.uid) return null;
+
+    const existingPromise = inFlightAutoStarts.get(eventId);
+    if (existingPromise) return existingPromise;
+
+    const task = (async () => {
+      try {
+        const eventRef = doc(db, 'events', eventId);
+        const initialSnap = await getDoc(eventRef);
+        if (!initialSnap.exists()) return null;
+
+        const initialEvent = normalizeEventDoc(
+          initialSnap.data() as Partial<TournamentEventDoc>,
+          eventId
+        );
+
+        // If already live, simply return the live room so user can enter immediately
+        if (initialEvent.status === 'live' && initialEvent.liveRoomId) {
+          const liveRoomSnap = await getDoc(doc(db, 'rooms', initialEvent.liveRoomId));
+          if (liveRoomSnap.exists()) {
+            upsertEventInCache(initialEvent);
+            return {
+              event: initialEvent,
+              room: liveRoomSnap.data() as Room,
+              startedByMe: false,
+            };
+          }
+          return null;
+        }
+
+        if (initialEvent.status !== 'booking_open') return null;
+
+        const startMs = getEventStartTimeMs(initialEvent);
+        if (!startMs || Date.now() < startMs) return null;
+
+        const userIsAdmin = isAdminEmail(triggerUser.email);
+        const userTicket = getUserTicketInEvent(initialEvent, triggerUser.uid);
+        if (!userTicket && !userIsAdmin) {
+          // Only confirmed ticket holders or admin trigger the live room creation
+          return null;
+        }
+
+        const roomId = deriveDeterministicRoomId(eventId, initialEvent.auctionType);
+        const roomRef = doc(db, 'rooms', roomId);
+
+        const txResult = await runTransaction(db, async (tx) => {
+          const evSnap = await tx.get(eventRef);
+          if (!evSnap.exists()) return null;
+
+          const currentEvent = normalizeEventDoc(
+            evSnap.data() as Partial<TournamentEventDoc>,
+            eventId
+          );
+
+          // Another participant may have just started it milliseconds ago
+          if (currentEvent.status === 'live' && currentEvent.liveRoomId) {
+            const existingRoomSnap = await tx.get(doc(db, 'rooms', currentEvent.liveRoomId));
+            if (existingRoomSnap.exists()) {
+              return {
+                event: currentEvent,
+                room: existingRoomSnap.data() as Room,
+                startedByMe: false,
+              };
+            }
+            return null;
+          }
+
+          if (currentEvent.status !== 'booking_open') return null;
+
+          const seats = currentEvent.seats || {};
+          const activeTeamsMap = new Map<IplTeamCode, EventTicketSlot[]>();
+          for (const team of IPL_TEAMS) {
+            const holders: EventTicketSlot[] = [];
+            const s1 = seats[`${team.code}_1`];
+            const s2 = seats[`${team.code}_2`];
+            if (s1 && s1.status !== 'rejected') holders.push(s1);
+            if (s2 && s2.status !== 'rejected') holders.push(s2);
+            if (holders.length > 0) {
+              activeTeamsMap.set(team.code, holders);
+            }
+          }
+
+          if (activeTeamsMap.size === 0 && !userIsAdmin) {
+            return null;
+          }
+
+          const purseLakhs = (currentEvent.purseCrore || MINI_AUCTION_CONFIG.purseCrore) * 100;
+          const players: Room['players'] = {};
+          const squads: Room['squads'] = {};
+          const purses: Room['purses'] = {};
+          const teamAssignments: Record<string, IplTeamCode> = {};
+
+          activeTeamsMap.forEach((holders, teamCode) => {
+            squads[teamCode] = [];
+            purses[teamCode] = purseLakhs;
+            holders.forEach((h) => {
+              teamAssignments[h.userId] = teamCode;
+              players[h.userId] = {
+                uid: h.userId,
+                displayName: `${teamCode} · ${h.userName}`,
+                photoURL:
+                  h.photoURL ||
+                  `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(h.userId)}`,
+                teamCode,
+              };
+            });
+          });
+
+          // If admin triggered and didn't book a seat, include admin cleanly
+          if (!players[triggerUser.uid]) {
+            const openTeam = IPL_TEAMS.find((t) => !squads[t.code]);
+            if (openTeam && activeTeamsMap.size < 2) {
+              squads[openTeam.code] = [];
+              purses[openTeam.code] = purseLakhs;
+              teamAssignments[triggerUser.uid] = openTeam.code;
+              players[triggerUser.uid] = {
+                uid: triggerUser.uid,
+                displayName: `${openTeam.code} · ${triggerUser.displayName}`,
+                photoURL: triggerUser.photoURL,
+                teamCode: openTeam.code,
+              };
+            } else {
+              players[triggerUser.uid] = {
+                uid: triggerUser.uid,
+                displayName: `Host · ${triggerUser.displayName}`,
+                photoURL: triggerUser.photoURL,
+              };
+            }
+          }
+
+          // If fewer than 2 human teams booked by start time, auto-fill empty IPL franchises with AI bots
+          // so the scheduled auction ALWAYS starts smoothly on time!
+          if (Object.keys(squads).length < 2) {
+            const botSuffix = eventId.slice(-4);
+            IPL_TEAMS.forEach((team) => {
+              if (squads[team.code]) return;
+              const botUid = `bot_${team.code}_${botSuffix}`;
+              squads[team.code] = [];
+              purses[team.code] = purseLakhs;
+              teamAssignments[botUid] = team.code;
+              players[botUid] = {
+                uid: botUid,
+                displayName: `${team.code} AI Manager`,
+                photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${team.code}`,
+                teamCode: team.code,
+                isBot: true,
+              };
+            });
+          }
+
+          const now = Date.now();
+          const tournamentRoom: Room = {
+            roomId,
+            title: `${currentEvent.title} (${currentEvent.dealPrice === 0 ? 'FREE' : '₹9'})`,
+            hostId: triggerUser.uid,
+            playersCount: Math.max(Object.keys(players).length, MINI_AUCTION_CONFIG.maxTotalUsers),
+            revealTimer: 15,
+            isPublic: false,
+            status: 'active',
+            players,
+            squads,
+            purses,
+            auctionedPlayerIds: [],
+            skipVotes: [],
+            createdAt: serverTimestamp(),
+            lastActivityAt: serverTimestamp(),
+            isTournament: true,
+            eventId,
+            purseLimit: purseLakhs,
+            minSquadSize: currentEvent.minSquadSize || MINI_AUCTION_CONFIG.minSquadSize,
+            maxSquadSize: currentEvent.maxSquadSize || MINI_AUCTION_CONFIG.maxSquadSize,
+            maxOverseas: currentEvent.maxOverseas || MINI_AUCTION_CONFIG.maxOverseas,
+            prizeLabel: currentEvent.prizeLabel || MINI_AUCTION_CONFIG.prizeLabel,
+            teamAssignments,
+          };
+
+          const existingRoomSnap = await tx.get(roomRef);
+          const finalRoom = existingRoomSnap.exists()
+            ? (existingRoomSnap.data() as Room)
+            : tournamentRoom;
+
+          if (!existingRoomSnap.exists()) {
+            tx.set(roomRef, tournamentRoom);
+          }
+
+          tx.update(eventRef, {
+            status: 'live',
+            liveRoomId: roomId,
+            updatedAt: now,
+          });
+
+          const updatedEvent: TournamentEventDoc = {
+            ...currentEvent,
+            status: 'live',
+            liveRoomId: roomId,
+            updatedAt: now,
+          };
+
+          return {
+            event: updatedEvent,
+            room: finalRoom,
+            startedByMe: !existingRoomSnap.exists(),
+          };
+        });
+
+        if (txResult) {
+          upsertEventInCache(txResult.event);
+        }
+        return txResult;
+      } catch (err) {
+        console.warn('Auto-start check skipped/failed:', err);
+        return null;
+      } finally {
+        inFlightAutoStarts.delete(eventId);
+      }
+    })();
+
+    inFlightAutoStarts.set(eventId, task);
+    return task;
   },
 
   /**

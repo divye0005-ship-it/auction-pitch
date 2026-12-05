@@ -89,6 +89,7 @@
         "auctionType": { "type": "string", "enum": ["mini", "mega"] },
         "isPinned": { "type": "boolean" },
         "startTimeIso": { "type": "string", "maxLength": 64 },
+        "startTimeMs": { "type": "number" },
         "status": { "type": "string", "enum": ["booking_open", "live", "completed"] },
         "liveRoomId": { "type": "string", "maxLength": 32 },
         "originalPrice": { "type": "number" },

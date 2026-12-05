@@ -15,6 +15,7 @@ import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { isAdminEmail } from './data/iplTeams';
+import { eventService, getEventStartTimeMs, getUserTicketInEvent } from './services/eventService';
 import {
   isChunkLoadError,
   lazyWithRetry,
@@ -277,6 +278,61 @@ export default function App() {
   const [createOptions, setCreateOptions] = useState({ players: 5, timer: 15, isPublic: true, includeBots: false });
   const [publicRooms, setPublicRooms] = useState<Room[]>([]);
   const [currentView, setCurrentView] = useState<'play' | 'rooms' | 'leaderboard' | 'profile' | 'review'>('play');
+
+  // Background on-time auto-start watcher: even if a ticket holder is on Play/Leaderboard/Profile,
+  // automatically starts their scheduled auction right on time and enters the live room.
+  const autoEnteredScheduledEventsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!user?.uid || room) return;
+    let cancelled = false;
+    const timers: number[] = [];
+
+    eventService
+      .getPinnedEvents(false)
+      .then((pinned) => {
+        if (cancelled) return;
+        const userIsAdmin = isAdminEmail(user.email);
+        const now = Date.now();
+        const MAX_TIMEOUT_MS = 24 * 60 * 60 * 1000; // cap timers within 24h
+
+        for (const ev of pinned) {
+          if (ev.status !== 'booking_open') continue;
+          if (autoEnteredScheduledEventsRef.current.has(ev.eventId)) continue;
+
+          const hasTicket = Boolean(getUserTicketInEvent(ev, user.uid));
+          if (!hasTicket && !userIsAdmin) continue;
+
+          const startMs = getEventStartTimeMs(ev);
+          if (!startMs) continue;
+          const delay = startMs - now;
+          if (delay > MAX_TIMEOUT_MS) continue;
+
+          const timerId = window.setTimeout(async () => {
+            if (cancelled || autoEnteredScheduledEventsRef.current.has(ev.eventId)) return;
+            autoEnteredScheduledEventsRef.current.add(ev.eventId);
+            const res = await eventService.autoStartScheduledEventIfDue(ev.eventId, user);
+            if (!res) {
+              autoEnteredScheduledEventsRef.current.delete(ev.eventId);
+              return;
+            }
+            if (hasTicket) {
+              showToast(`${res.event.title} is LIVE! Entering auction automatically...`);
+              setRoom(res.room);
+            } else {
+              showToast(`${res.event.title} auto-started on time!`);
+            }
+          }, Math.max(0, delay));
+
+          timers.push(timerId);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [user?.uid, user?.email, room?.roomId, currentView]);
 
   const testVoice = () => {
     if (!window.speechSynthesis) return;

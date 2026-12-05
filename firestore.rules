@@ -98,7 +98,7 @@ service cloud.firestore {
 
     function isValidTournamentEvent(data) {
       return hasOnlyAllowedFields(data, [
-               'eventId', 'title', 'auctionType', 'isPinned', 'startTimeIso', 'status',
+               'eventId', 'title', 'auctionType', 'isPinned', 'startTimeIso', 'startTimeMs', 'status',
                'liveRoomId', 'originalPrice', 'dealPrice', 'prizeLabel', 'purseCrore',
                'minSquadSize', 'maxSquadSize', 'maxOverseas', 'seats', 'createdAt', 'updatedAt'
              ]) &&
@@ -108,6 +108,7 @@ service cloud.firestore {
              (!('auctionType' in data) || data.auctionType in ['mini', 'mega']) &&
              (!('isPinned' in data) || data.isPinned is bool) &&
              data.startTimeIso is string && data.startTimeIso.size() <= 64 &&
+             (!('startTimeMs' in data) || data.startTimeMs is number) &&
              data.status in ['booking_open', 'live', 'completed'] &&
              (data.liveRoomId == null || (data.liveRoomId is string && data.liveRoomId.size() <= 32)) &&
              data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 9999 &&
@@ -182,7 +183,25 @@ service cloud.firestore {
       allow create: if isAuthenticated() &&
         isValidRoom(request.resource.data) &&
         request.resource.data.hostId == request.auth.uid &&
-        (!('isTournament' in request.resource.data) || request.resource.data.isTournament == false || isAdmin());
+        (
+          !('isTournament' in request.resource.data) ||
+          request.resource.data.isTournament == false ||
+          isAdmin() ||
+          (
+            'eventId' in request.resource.data &&
+            request.resource.data.eventId is string &&
+            isValidId(request.resource.data.eventId) &&
+            exists(/databases/$(database)/documents/events/$(request.resource.data.eventId)) &&
+            get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'booking_open' &&
+            (
+              !('startTimeMs' in get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data) ||
+              request.time.toMillis() >= get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.startTimeMs - 5000
+            ) &&
+            getAfter(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'live' &&
+            getAfter(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.liveRoomId == roomId &&
+            request.auth.uid in request.resource.data.players
+          )
+        );
       allow update: if isAuthenticated() && (
         isAdmin() ||
         (
@@ -241,6 +260,20 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seats', 'updatedAt']) &&
           request.resource.data.seats.diff(resource.data.seats).affectedKeys().size() == 1 &&
           request.resource.data.seats.diff(resource.data.seats).removedKeys().size() == 0
+        ) ||
+        (
+          isValidTournamentEvent(request.resource.data) &&
+          resource.data.status == 'booking_open' &&
+          request.resource.data.status == 'live' &&
+          request.resource.data.liveRoomId is string &&
+          request.resource.data.liveRoomId.size() >= 4 &&
+          request.resource.data.liveRoomId.size() <= 12 &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'liveRoomId', 'updatedAt']) &&
+          (
+            !('startTimeMs' in resource.data) ||
+            request.time.toMillis() >= resource.data.startTimeMs - 5000
+          ) &&
+          existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.liveRoomId))
         )
       );
       allow delete: if isAdmin() && isValidId(eventId);
