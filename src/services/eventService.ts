@@ -3,6 +3,8 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
+  deleteDoc,
   collection,
   getDocs,
   runTransaction,
@@ -20,22 +22,29 @@ import {
 } from '../types';
 import { IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import { safeGetItem, safeJsonParse, safeSetItem } from '../lib/safeRuntime';
+import { dbService } from './dbService';
 
-const EVENT_CACHE_KEY = 'auctionpitch_mini_event_cache_v1';
-const EVENT_CACHE_TTL_MS = 60 * 1000; // 60s cache keeps 100k+ viral Reels visits quota-safe
+const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v2';
+const EVENT_CACHE_TTL_MS = 45 * 1000; // 45s cache keeps viral visits quota-safe
 
-let memoryEventCache: { data: TournamentEventDoc; fetchedAt: number } | null = null;
-let inFlightEventFetch: Promise<TournamentEventDoc> | null = null;
+let memoryEventsCache: { data: TournamentEventDoc[]; fetchedAt: number } | null = null;
+let inFlightEventsFetch: Promise<TournamentEventDoc[]> | null = null;
 
-export function buildDefaultMiniEventDoc(): TournamentEventDoc {
+function createEmptySeats(): Record<string, EventTicketSlot | null> {
   const seats: Record<string, EventTicketSlot | null> = {};
   IPL_TEAMS.forEach((t) => {
     seats[`${t.code}_1`] = null;
     seats[`${t.code}_2`] = null;
   });
+  return seats;
+}
+
+export function buildDefaultMiniEventDoc(): TournamentEventDoc {
   return {
     eventId: MINI_AUCTION_CONFIG.eventId,
     title: MINI_AUCTION_CONFIG.title,
+    auctionType: 'mini',
+    isPinned: true,
     startTimeIso: MINI_AUCTION_CONFIG.startTimeIso,
     status: 'booking_open',
     liveRoomId: null,
@@ -46,9 +55,41 @@ export function buildDefaultMiniEventDoc(): TournamentEventDoc {
     minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
     maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
     maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
-    seats,
+    seats: createEmptySeats(),
+    createdAt: 1765000000000,
     updatedAt: Date.now(),
   };
+}
+
+function normalizeEventDoc(raw: Partial<TournamentEventDoc>, fallbackId?: string): TournamentEventDoc {
+  const base = buildDefaultMiniEventDoc();
+  const dealPrice = raw.dealPrice === 0 ? 0 : 9;
+  return {
+    ...base,
+    ...raw,
+    eventId: raw.eventId || fallbackId || base.eventId,
+    auctionType: raw.auctionType === 'mega' ? 'mega' : 'mini',
+    isPinned: raw.isPinned !== undefined ? raw.isPinned : true,
+    dealPrice,
+    originalPrice: raw.originalPrice !== undefined ? raw.originalPrice : dealPrice === 0 ? 0 : 49,
+    seats: {
+      ...createEmptySeats(),
+      ...(raw.seats || {}),
+    },
+    updatedAt: raw.updatedAt || Date.now(),
+  };
+}
+
+export function formatEventStartLabel(iso: string): string {
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return MINI_AUCTION_CONFIG.displayDateLabel;
+  return dt.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 export interface EventWaveMetrics {
@@ -164,96 +205,385 @@ export function getTeamAvailability(
   };
 }
 
-function saveCache(docData: TournamentEventDoc) {
-  memoryEventCache = { data: docData, fetchedAt: Date.now() };
-  safeSetItem(EVENT_CACHE_KEY, JSON.stringify(memoryEventCache));
+function sortEventsForDisplay(list: TournamentEventDoc[]): TournamentEventDoc[] {
+  return [...list].sort((a, b) => {
+    // Live events always come first
+    if (a.status === 'live' && b.status !== 'live') return -1;
+    if (b.status === 'live' && a.status !== 'live') return 1;
+    // Then upcoming scheduled events ordered by soonest start time
+    const ta = new Date(a.startTimeIso).getTime() || 0;
+    const tb = new Date(b.startTimeIso).getTime() || 0;
+    if (ta !== tb) return ta - tb;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+function saveEventsCache(events: TournamentEventDoc[]) {
+  memoryEventsCache = { data: events, fetchedAt: Date.now() };
+  safeSetItem(EVENTS_LIST_CACHE_KEY, JSON.stringify(memoryEventsCache));
+}
+
+function upsertEventInCache(updated: TournamentEventDoc) {
+  const existing = memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
+  const idx = existing.findIndex((e) => e.eventId === updated.eventId);
+  const next =
+    idx >= 0
+      ? existing.map((e, i) => (i === idx ? updated : e))
+      : [...existing, updated];
+  saveEventsCache(sortEventsForDisplay(next));
+}
+
+function removeEventFromCache(eventId: string) {
+  if (!memoryEventsCache) return;
+  const next = memoryEventsCache.data.filter((e) => e.eventId !== eventId);
+  saveEventsCache(next);
+}
+
+function generateTournamentRoomCode(type: 'mini' | 'mega'): string {
+  const prefix = type === 'mega' ? 'MG' : 'MN';
+  const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
+  return `${prefix}${suffix}`;
+}
+
+export interface CreateScheduleAuctionInput {
+  title: string;
+  auctionType: 'mini' | 'mega';
+  dealPrice: 0 | 9;
+  startTimeIso: string;
+  prizeLabel: string;
+  isPinned: boolean;
+  purseCrore?: number;
 }
 
 export const eventService = {
   /**
-   * Viral-traffic-safe fetch: 1 single Firestore doc read with 60s cache + request deduplication.
+   * Fetches all active tournament events (1 bounded Firestore query, 45s cache + deduplication).
+   * Always guarantees the default IPL Mini Auction 2026 doc is present if Firestore has no events yet.
    */
-  async getMiniAuctionEvent(forceRefresh = false): Promise<TournamentEventDoc> {
+  async getAllEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
     const now = Date.now();
-    if (!forceRefresh && memoryEventCache && now - memoryEventCache.fetchedAt < EVENT_CACHE_TTL_MS) {
-      return memoryEventCache.data;
+    if (!forceRefresh && memoryEventsCache && now - memoryEventsCache.fetchedAt < EVENT_CACHE_TTL_MS) {
+      return memoryEventsCache.data;
     }
 
-    if (!forceRefresh && !memoryEventCache) {
-      const persisted = safeJsonParse<{ data: TournamentEventDoc; fetchedAt: number } | null>(
-        safeGetItem(EVENT_CACHE_KEY),
+    if (!forceRefresh && !memoryEventsCache) {
+      const persisted = safeJsonParse<{ data: TournamentEventDoc[]; fetchedAt: number } | null>(
+        safeGetItem(EVENTS_LIST_CACHE_KEY),
         null
       );
-      if (persisted?.data && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
-        memoryEventCache = persisted;
+      if (persisted?.data?.length && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
+        memoryEventsCache = persisted;
         return persisted.data;
       }
     }
 
-    if (inFlightEventFetch && !forceRefresh) {
-      return inFlightEventFetch;
+    if (inFlightEventsFetch && !forceRefresh) {
+      return inFlightEventsFetch;
     }
 
-    inFlightEventFetch = (async () => {
+    inFlightEventsFetch = (async () => {
       try {
-        const ref = doc(db, 'events', MINI_AUCTION_CONFIG.eventId);
-        const snap = await getDoc(ref);
-        if (snap.exists()) {
-          const data = snap.data() as TournamentEventDoc;
-          const merged: TournamentEventDoc = {
-            ...buildDefaultMiniEventDoc(),
-            ...data,
-            seats: {
-              ...buildDefaultMiniEventDoc().seats,
-              ...(data.seats || {}),
-            },
-          };
-          saveCache(merged);
-          return merged;
+        const snap = await getDocs(query(collection(db, 'events'), limit(25)));
+        const loaded: TournamentEventDoc[] = snap.docs.map((d) =>
+          normalizeEventDoc(d.data() as Partial<TournamentEventDoc>, d.id)
+        );
+
+        const hasDefault = loaded.some((e) => e.eventId === MINI_AUCTION_CONFIG.eventId);
+        if (!hasDefault) {
+          loaded.push(buildDefaultMiniEventDoc());
         }
-        const fallback = buildDefaultMiniEventDoc();
-        saveCache(fallback);
-        return fallback;
+
+        const sorted = sortEventsForDisplay(loaded);
+        saveEventsCache(sorted);
+        return sorted;
       } catch (err) {
-        console.warn('Could not load live Mini Auction event doc, using cached/default state:', err);
-        return memoryEventCache?.data || buildDefaultMiniEventDoc();
+        console.warn('Could not load tournament events, using cached/default state:', err);
+        return memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
       } finally {
-        inFlightEventFetch = null;
+        inFlightEventsFetch = null;
       }
     })();
 
-    return inFlightEventFetch;
+    return inFlightEventsFetch;
+  },
+
+  /**
+   * Returns only events pinned for the Rooms section (excludes completed or unpinned events).
+   */
+  async getPinnedEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
+    const all = await this.getAllEvents(forceRefresh);
+    return all.filter((e) => e.isPinned !== false && e.status !== 'completed');
+  },
+
+  /**
+   * Backward-compatible single-event getter (fetches default or specific eventId).
+   */
+  async getMiniAuctionEvent(
+    forceRefresh = false,
+    eventId: string = MINI_AUCTION_CONFIG.eventId
+  ): Promise<TournamentEventDoc> {
+    const all = await this.getAllEvents(forceRefresh);
+    const found = all.find((e) => e.eventId === eventId);
+    if (found) return found;
+    try {
+      const snap = await getDoc(doc(db, 'events', eventId));
+      if (snap.exists()) {
+        const normalized = normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, snap.id);
+        upsertEventInCache(normalized);
+        return normalized;
+      }
+    } catch {
+      // Fallback below
+    }
+    return buildDefaultMiniEventDoc();
+  },
+
+  /**
+   * Admin-only: Schedule a new IPL Mini or Mega Auction (Free ₹0 or ₹9) and pin it in Rooms.
+   */
+  async createScheduledEvent(input: CreateScheduleAuctionInput): Promise<TournamentEventDoc> {
+    const cleanTitle = input.title.trim().slice(0, 120) ||
+      (input.auctionType === 'mega' ? 'IPL Mega Auction 2026' : 'IPL Mini Auction 2026');
+    const cleanPrize =
+      input.prizeLabel.trim().slice(0, 80) ||
+      (input.dealPrice === 0 ? 'Champion Trophy' : MINI_AUCTION_CONFIG.prizeLabel);
+
+    const shortRand = Math.random().toString(36).substring(2, 6);
+    const eventId = `ipl-${input.auctionType}-${Date.now().toString(36)}-${shortRand}`;
+    const now = Date.now();
+
+    const newEvent: TournamentEventDoc = {
+      eventId,
+      title: cleanTitle,
+      auctionType: input.auctionType,
+      isPinned: input.isPinned,
+      startTimeIso: input.startTimeIso,
+      status: 'booking_open',
+      liveRoomId: null,
+      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      dealPrice: input.dealPrice,
+      prizeLabel: cleanPrize,
+      purseCrore: input.purseCrore || MINI_AUCTION_CONFIG.purseCrore,
+      minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
+      maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
+      maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
+      seats: createEmptySeats(),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await setDoc(doc(db, 'events', eventId), newEvent);
+    upsertEventInCache(newEvent);
+    return newEvent;
+  },
+
+  /**
+   * Admin-only: Launch a brand-new IPL Mini or Mega Auction RIGHT NOW (Free ₹0 or ₹9)
+   * and pin it LIVE at the top of the Rooms section.
+   * - When fillWithBots is true: starts immediately ('active') with Admin's team + 9 AI bots.
+   * - When fillWithBots is false: opens a live tournament waiting lobby ('waiting') pinned in Rooms
+   *   so users can pick any open franchise (Free instant or ₹9) and jump right into the lobby!
+   */
+  async launchInstantAuctionNow(
+    adminUser: UserProfile,
+    input: CreateScheduleAuctionInput & {
+      adminTeamCode: IplTeamCode;
+      fillWithBots: boolean;
+    }
+  ): Promise<{ event: TournamentEventDoc; room: Room }> {
+    const cleanTitle = input.title.trim().slice(0, 120) ||
+      (input.auctionType === 'mega' ? 'IPL Mega Auction Live' : 'IPL Mini Auction Live');
+    const cleanPrize =
+      input.prizeLabel.trim().slice(0, 80) ||
+      (input.dealPrice === 0 ? 'Champion Trophy' : MINI_AUCTION_CONFIG.prizeLabel);
+
+    const shortRand = Math.random().toString(36).substring(2, 6);
+    const eventId = `ipl-${input.auctionType}-${Date.now().toString(36)}-${shortRand}`;
+    const roomId = generateTournamentRoomCode(input.auctionType);
+    const purseCrore = input.purseCrore || MINI_AUCTION_CONFIG.purseCrore;
+    const purseLakhs = purseCrore * 100;
+    const now = Date.now();
+
+    const seats = createEmptySeats();
+    const adminBookingId = `${eventId}_${input.adminTeamCode}_${adminUser.uid.slice(0, 8)}_${now}`;
+    seats[`${input.adminTeamCode}_1`] = {
+      bookingId: adminBookingId,
+      eventId,
+      teamCode: input.adminTeamCode,
+      slotNumber: 1,
+      userId: adminUser.uid,
+      userName: adminUser.displayName || 'Admin Host',
+      userEmail: '',
+      photoURL: adminUser.photoURL || '',
+      utr: '',
+      amountPaid: input.dealPrice,
+      status: 'approved',
+      claimedAt: now,
+    };
+
+    const players: Room['players'] = {};
+    const squads: Room['squads'] = {};
+    const purses: Room['purses'] = {};
+    const teamAssignments: Record<string, IplTeamCode> = {};
+
+    // Seat Admin on their chosen franchise
+    squads[input.adminTeamCode] = [];
+    purses[input.adminTeamCode] = purseLakhs;
+    teamAssignments[adminUser.uid] = input.adminTeamCode;
+    players[adminUser.uid] = {
+      uid: adminUser.uid,
+      displayName: `${input.adminTeamCode} · ${adminUser.displayName}`,
+      photoURL:
+        adminUser.photoURL ||
+        `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(adminUser.uid)}`,
+      teamCode: input.adminTeamCode,
+      isBot: false,
+    };
+
+    if (input.fillWithBots) {
+      IPL_TEAMS.forEach((team) => {
+        if (team.code === input.adminTeamCode) return;
+        const botUid = `bot_${team.code}_${shortRand}`;
+        squads[team.code] = [];
+        purses[team.code] = purseLakhs;
+        teamAssignments[botUid] = team.code;
+        players[botUid] = {
+          uid: botUid,
+          displayName: `${team.code} AI Manager`,
+          photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${team.code}`,
+          teamCode: team.code,
+          isBot: true,
+        };
+      });
+    }
+
+    const tournamentRoom: Room = {
+      roomId,
+      title: `${cleanTitle} (${input.dealPrice === 0 ? 'FREE' : '₹9'})`,
+      hostId: adminUser.uid,
+      playersCount: MINI_AUCTION_CONFIG.maxTotalUsers,
+      revealTimer: 15,
+      isPublic: false,
+      status: input.fillWithBots ? 'active' : 'waiting',
+      players,
+      squads,
+      purses,
+      auctionedPlayerIds: [],
+      skipVotes: [],
+      createdAt: serverTimestamp(),
+      lastActivityAt: serverTimestamp(),
+      isTournament: true,
+      eventId,
+      purseLimit: purseLakhs,
+      minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
+      maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
+      maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
+      prizeLabel: cleanPrize,
+      teamAssignments,
+    };
+
+    const newEvent: TournamentEventDoc = {
+      eventId,
+      title: cleanTitle,
+      auctionType: input.auctionType,
+      isPinned: input.isPinned,
+      startTimeIso: new Date(now).toISOString(),
+      status: 'live',
+      liveRoomId: roomId,
+      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      dealPrice: input.dealPrice,
+      prizeLabel: cleanPrize,
+      purseCrore,
+      minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
+      maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
+      maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
+      seats,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await setDoc(doc(db, 'events', eventId), newEvent);
+    await setDoc(doc(db, 'rooms', roomId), tournamentRoom);
+    upsertEventInCache(newEvent);
+
+    return { event: newEvent, room: tournamentRoom };
+  },
+
+  /**
+   * Admin-only: Toggle Free (₹0) vs ₹9, Pin/Unpin in Rooms, or reschedule any event.
+   */
+  async updateEventSettings(
+    eventId: string,
+    updates: {
+      dealPrice?: 0 | 9;
+      isPinned?: boolean;
+      startTimeIso?: string;
+      title?: string;
+      prizeLabel?: string;
+    }
+  ): Promise<TournamentEventDoc> {
+    const current = await this.getMiniAuctionEvent(true, eventId);
+    const nextDealPrice =
+      updates.dealPrice !== undefined ? updates.dealPrice : current.dealPrice === 0 ? 0 : 9;
+    const updated: TournamentEventDoc = {
+      ...current,
+      ...updates,
+      dealPrice: nextDealPrice,
+      originalPrice: nextDealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      updatedAt: Date.now(),
+    };
+    await setDoc(doc(db, 'events', eventId), updated);
+    upsertEventInCache(updated);
+    return updated;
+  },
+
+  /**
+   * Admin-only: Delete a scheduled event (and clean up any live room it spawned).
+   */
+  async deleteScheduledEvent(eventId: string): Promise<void> {
+    if (eventId === MINI_AUCTION_CONFIG.eventId) {
+      throw new Error('Default official event cannot be deleted—you can unpin or reset it instead.');
+    }
+    const current = await this.getMiniAuctionEvent(true, eventId);
+    if (current.liveRoomId) {
+      try {
+        await deleteDoc(doc(db, 'rooms', current.liveRoomId));
+      } catch {
+        // Ignore if room already deleted
+      }
+    }
+    await deleteDoc(doc(db, 'events', eventId));
+    removeEventFromCache(eventId);
   },
 
   /**
    * Atomically claims an available franchise seat via Firestore transaction so
-   * simultaneous viral clicks can never double-book the same team slot.
+   * simultaneous clicks can never double-book the same team slot.
+   * Works for BOTH Free (₹0) and Paid (₹9) events across any eventId.
    */
   async claimTeamTicket(
     teamCode: IplTeamCode,
     user: UserProfile,
-    utrInput?: string
+    utrInput?: string,
+    eventId: string = MINI_AUCTION_CONFIG.eventId
   ): Promise<{ event: TournamentEventDoc; ticket: EventTicketSlot }> {
     const cleanUtr = (utrInput || '').trim().slice(0, 40);
-    const eventRef = doc(db, 'events', MINI_AUCTION_CONFIG.eventId);
-    const bookingId = `${MINI_AUCTION_CONFIG.eventId}_${teamCode}_${user.uid.slice(0, 8)}_${Date.now()}`;
+    const eventRef = doc(db, 'events', eventId);
+    const bookingId = `${eventId}_${teamCode}_${user.uid.slice(0, 8)}_${Date.now()}`;
     const bookingRef = doc(db, 'eventBookings', bookingId);
 
     const result = await runTransaction(db, async (tx) => {
       const snap = await tx.get(eventRef);
+      if (!snap.exists() && eventId !== MINI_AUCTION_CONFIG.eventId) {
+        throw new Error('This scheduled auction event no longer exists.');
+      }
+
       const currentEvent: TournamentEventDoc = snap.exists()
-        ? {
-            ...buildDefaultMiniEventDoc(),
-            ...(snap.data() as TournamentEventDoc),
-            seats: {
-              ...buildDefaultMiniEventDoc().seats,
-              ...((snap.data() as TournamentEventDoc).seats || {}),
-            },
-          }
+        ? normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, eventId)
         : buildDefaultMiniEventDoc();
 
-      if (currentEvent.status !== 'booking_open') {
-        throw new Error('Ticket booking is closed because the auction has already started.');
+      if (currentEvent.status === 'completed') {
+        throw new Error('This auction has already completed.');
       }
 
       // Check if user already holds an active seat in this tournament
@@ -271,6 +601,9 @@ export const eventService = {
 
       const slotNumber = availability.nextSlotNumber;
       const seatKey = `${teamCode}_${slotNumber}`;
+      const isFree = currentEvent.dealPrice === 0;
+      const now = Date.now();
+
       const publicSeat: EventTicketSlot = {
         bookingId,
         teamCode,
@@ -281,13 +614,15 @@ export const eventService = {
         photoURL: user.photoURL || '',
         utr: '',
         status: 'approved',
-        claimedAt: Date.now(),
+        claimedAt: now,
       };
 
       const privateBooking: EventTicketSlot = {
         ...publicSeat,
+        eventId,
         userEmail: user.email || 'guest@auctionpitch.app',
-        utr: cleanUtr,
+        utr: isFree ? 'FREE_ENTRY' : cleanUtr,
+        amountPaid: currentEvent.dealPrice,
       };
 
       const updatedSeats = {
@@ -298,31 +633,76 @@ export const eventService = {
       const updatedEvent: TournamentEventDoc = {
         ...currentEvent,
         seats: updatedSeats,
-        updatedAt: Date.now(),
+        updatedAt: now,
       };
 
       tx.set(eventRef, updatedEvent);
       tx.set(bookingRef, {
-        ...privateBooking,
-        eventId: MINI_AUCTION_CONFIG.eventId,
-        amountPaid: MINI_AUCTION_CONFIG.dealPrice,
+        bookingId,
+        eventId,
+        teamCode,
+        slotNumber,
+        userId: user.uid,
+        userName: user.displayName || 'Cricket Owner',
+        userEmail: user.email || 'guest@auctionpitch.app',
+        photoURL: user.photoURL || '',
+        utr: isFree ? 'FREE_ENTRY' : cleanUtr,
+        amountPaid: currentEvent.dealPrice,
+        status: 'approved',
+        claimedAt: now,
         createdAt: serverTimestamp(),
       });
 
       return { event: updatedEvent, ticket: privateBooking };
     });
 
-    saveCache(result.event);
+    // If the event already has a live waiting lobby, automatically add the new franchise owner to the room
+    if (result.event.status === 'live' && result.event.liveRoomId) {
+      try {
+        const roomRef = doc(db, 'rooms', result.event.liveRoomId);
+        const roomSnap = await getDoc(roomRef);
+        if (roomSnap.exists()) {
+          const roomData = roomSnap.data() as Room;
+          if (roomData.status === 'waiting' && !roomData.players?.[user.uid]) {
+            const purseLakhs = roomData.purseLimit || result.event.purseCrore * 100;
+            const patch: Record<string, any> = {
+              [`players.${user.uid}`]: {
+                uid: user.uid,
+                displayName: `${teamCode} · ${user.displayName || 'Cricket Owner'}`,
+                photoURL:
+                  user.photoURL ||
+                  `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.uid)}`,
+                teamCode,
+              },
+              [`teamAssignments.${user.uid}`]: teamCode,
+              lastActivityAt: serverTimestamp(),
+            };
+            if (!roomData.squads?.[teamCode]) {
+              patch[`squads.${teamCode}`] = [];
+            }
+            if (roomData.purses?.[teamCode] === undefined) {
+              patch[`purses.${teamCode}`] = purseLakhs;
+            }
+            await updateDoc(roomRef, patch);
+          }
+        }
+      } catch (err) {
+        console.warn('Could not auto-add new ticket holder to live waiting room:', err);
+      }
+    }
+
+    upsertEventInCache(result.event);
     return result;
   },
 
   /**
-   * Fetches all bookings for the Admin Manual Review tab (divye0005@gmail.com only).
+   * Fetches all bookings for the Admin Manual Review tab (scoped by eventId when provided).
    */
-  async getAllBookingsForAdmin(): Promise<EventTicketSlot[]> {
+  async getAllBookingsForAdmin(eventId?: string): Promise<EventTicketSlot[]> {
+    const targetEventId = eventId || MINI_AUCTION_CONFIG.eventId;
     const q = query(
       collection(db, 'eventBookings'),
-      where('eventId', '==', MINI_AUCTION_CONFIG.eventId),
+      where('eventId', '==', targetEventId),
       orderBy('claimedAt', 'desc'),
       limit(100)
     );
@@ -330,9 +710,8 @@ export const eventService = {
       const snap = await getDocs(q);
       return snap.docs.map((d) => d.data() as EventTicketSlot);
     } catch {
-      // Fallback if composite index is still building: simple query without orderBy
       const fallbackSnap = await getDocs(
-        query(collection(db, 'eventBookings'), where('eventId', '==', MINI_AUCTION_CONFIG.eventId), limit(100))
+        query(collection(db, 'eventBookings'), where('eventId', '==', targetEventId), limit(100))
       );
       return fallbackSnap.docs
         .map((d) => d.data() as EventTicketSlot)
@@ -347,7 +726,7 @@ export const eventService = {
     if (!uid) return [];
     try {
       const snap = await getDocs(
-        query(collection(db, 'eventBookings'), where('userId', '==', uid), limit(10))
+        query(collection(db, 'eventBookings'), where('userId', '==', uid), limit(25))
       );
       return snap.docs
         .map((d) => d.data() as EventTicketSlot)
@@ -365,21 +744,15 @@ export const eventService = {
     decision: 'approved' | 'rejected',
     rejectionReason?: string
   ): Promise<TournamentEventDoc> {
-    const eventRef = doc(db, 'events', MINI_AUCTION_CONFIG.eventId);
+    const targetEventId = booking.eventId || MINI_AUCTION_CONFIG.eventId;
+    const eventRef = doc(db, 'events', targetEventId);
     const bookingRef = doc(db, 'eventBookings', booking.bookingId);
     const seatKey = `${booking.teamCode}_${booking.slotNumber}`;
 
     const updatedEvent = await runTransaction(db, async (tx) => {
       const snap = await tx.get(eventRef);
       const currentEvent: TournamentEventDoc = snap.exists()
-        ? {
-            ...buildDefaultMiniEventDoc(),
-            ...(snap.data() as TournamentEventDoc),
-            seats: {
-              ...buildDefaultMiniEventDoc().seats,
-              ...((snap.data() as TournamentEventDoc).seats || {}),
-            },
-          }
+        ? normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, targetEventId)
         : buildDefaultMiniEventDoc();
 
       const reviewedAt = Date.now();
@@ -400,6 +773,7 @@ export const eventService = {
 
       const updatedBooking: EventTicketSlot = {
         ...booking,
+        eventId: targetEventId,
         status: decision,
         reviewedAt,
         rejectionReason: decision === 'rejected' ? (rejectionReason || 'UPI payment not received') : '',
@@ -411,7 +785,6 @@ export const eventService = {
       if (decision === 'approved') {
         nextSeats[seatKey] = updatedPublicSeat;
       } else {
-        // Free the seat ONLY if this booking is currently occupying it
         if (!currentSeat || currentSeat.bookingId === booking.bookingId) {
           nextSeats[seatKey] = null;
         }
@@ -428,8 +801,8 @@ export const eventService = {
         bookingRef,
         {
           ...updatedBooking,
-          eventId: MINI_AUCTION_CONFIG.eventId,
-          amountPaid: MINI_AUCTION_CONFIG.dealPrice,
+          eventId: targetEventId,
+          amountPaid: booking.amountPaid ?? currentEvent.dealPrice,
         },
         { merge: true }
       );
@@ -437,18 +810,22 @@ export const eventService = {
       return nextEvent;
     });
 
-    saveCache(updatedEvent);
+    upsertEventInCache(updatedEvent);
     return updatedEvent;
   },
 
   /**
-   * Admin-only launch control for Dec 12, 12:00 PM IST.
-   * - Includes ONLY booked franchises (unbooked teams are automatically abandoned).
-   * - Configures ₹125 Cr purse (12500 Lakhs), Min 18 / Max 25 players, Max 8 Overseas, Smartwatch Prize.
-   * - Links 1–2 co-owners per team via teamAssignments so co-owners share the franchise purse & squad.
+   * Admin-only launch control for ANY scheduled or default event.
+   * - Includes all booked franchises.
+   * - If fillUnbookedWithBots is true (or < 2 booked teams), automatically fills remaining franchises with AI bots
+   *   so the admin can launch ANYTIME without ever being blocked!
    */
-  async launchMiniAuctionRoom(adminUser: UserProfile): Promise<{ event: TournamentEventDoc; room: Room }> {
-    const eventDoc = await this.getMiniAuctionEvent(true);
+  async launchMiniAuctionRoom(
+    adminUser: UserProfile,
+    eventId: string = MINI_AUCTION_CONFIG.eventId,
+    options?: { fillUnbookedWithBots?: boolean; startAsWaitingLobby?: boolean }
+  ): Promise<{ event: TournamentEventDoc; room: Room }> {
+    const eventDoc = await this.getMiniAuctionEvent(true, eventId);
     const seats = eventDoc.seats || {};
 
     const activeTeamsMap = new Map<IplTeamCode, EventTicketSlot[]>();
@@ -463,20 +840,30 @@ export const eventService = {
       }
     }
 
-    if (activeTeamsMap.size < 2) {
-      throw new Error('Need at least 2 booked teams to launch the Mini Auction! Unbooked teams are automatically abandoned.');
+    const fillWithBots = Boolean(options?.fillUnbookedWithBots);
+    const startAsWaitingLobby = Boolean(options?.startAsWaitingLobby);
+
+    if (activeTeamsMap.size < 2 && !fillWithBots && !startAsWaitingLobby) {
+      throw new Error(
+        'Need at least 2 booked teams to launch—or enable "Fill Unbooked with Bots" / "Open Live Lobby" to launch anytime!'
+      );
     }
 
-    const roomId = MINI_AUCTION_CONFIG.liveRoomCode;
+    const roomId =
+      eventId === MINI_AUCTION_CONFIG.eventId
+        ? MINI_AUCTION_CONFIG.liveRoomCode
+        : generateTournamentRoomCode(eventDoc.auctionType === 'mega' ? 'mega' : 'mini');
+    const purseLakhs = (eventDoc.purseCrore || MINI_AUCTION_CONFIG.purseCrore) * 100;
+    const shortRand = Math.random().toString(36).substring(2, 6);
+
     const players: Room['players'] = {};
     const squads: Room['squads'] = {};
     const purses: Room['purses'] = {};
     const teamAssignments: Record<string, IplTeamCode> = {};
 
     activeTeamsMap.forEach((holders, teamCode) => {
-      // Each active franchise gets a shared ₹125 Cr purse & squad
       squads[teamCode] = [];
-      purses[teamCode] = MINI_AUCTION_CONFIG.purseLakhs;
+      purses[teamCode] = purseLakhs;
       holders.forEach((h) => {
         teamAssignments[h.userId] = teamCode;
         players[h.userId] = {
@@ -489,23 +876,54 @@ export const eventService = {
       });
     });
 
-    // Ensure admin can also observe/host smoothly even if admin didn't book a seat
+    // Ensure admin can always host/participate cleanly
     if (!players[adminUser.uid]) {
-      players[adminUser.uid] = {
-        uid: adminUser.uid,
-        displayName: `Host · ${adminUser.displayName}`,
-        photoURL: adminUser.photoURL,
-      };
+      const openTeam = IPL_TEAMS.find((t) => !activeTeamsMap.has(t.code));
+      if (fillWithBots && openTeam) {
+        squads[openTeam.code] = [];
+        purses[openTeam.code] = purseLakhs;
+        teamAssignments[adminUser.uid] = openTeam.code;
+        players[adminUser.uid] = {
+          uid: adminUser.uid,
+          displayName: `${openTeam.code} · ${adminUser.displayName}`,
+          photoURL: adminUser.photoURL,
+          teamCode: openTeam.code,
+        };
+        activeTeamsMap.set(openTeam.code, []);
+      } else {
+        players[adminUser.uid] = {
+          uid: adminUser.uid,
+          displayName: `Host · ${adminUser.displayName}`,
+          photoURL: adminUser.photoURL,
+        };
+      }
+    }
+
+    if (fillWithBots) {
+      IPL_TEAMS.forEach((team) => {
+        if (squads[team.code]) return;
+        const botUid = `bot_${team.code}_${shortRand}`;
+        squads[team.code] = [];
+        purses[team.code] = purseLakhs;
+        teamAssignments[botUid] = team.code;
+        players[botUid] = {
+          uid: botUid,
+          displayName: `${team.code} AI Manager`,
+          photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${team.code}`,
+          teamCode: team.code,
+          isBot: true,
+        };
+      });
     }
 
     const tournamentRoom: Room = {
       roomId,
-      title: `${MINI_AUCTION_CONFIG.title} (Official)`,
+      title: `${eventDoc.title} (${eventDoc.dealPrice === 0 ? 'FREE' : '₹9'})`,
       hostId: adminUser.uid,
       playersCount: Math.max(Object.keys(players).length, MINI_AUCTION_CONFIG.maxTotalUsers),
       revealTimer: 15,
       isPublic: false,
-      status: 'active',
+      status: startAsWaitingLobby ? 'waiting' : 'active',
       players,
       squads,
       purses,
@@ -514,12 +932,12 @@ export const eventService = {
       createdAt: serverTimestamp(),
       lastActivityAt: serverTimestamp(),
       isTournament: true,
-      eventId: MINI_AUCTION_CONFIG.eventId,
-      purseLimit: MINI_AUCTION_CONFIG.purseLakhs,
-      minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
-      maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
-      maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
-      prizeLabel: MINI_AUCTION_CONFIG.prizeLabel,
+      eventId,
+      purseLimit: purseLakhs,
+      minSquadSize: eventDoc.minSquadSize || MINI_AUCTION_CONFIG.minSquadSize,
+      maxSquadSize: eventDoc.maxSquadSize || MINI_AUCTION_CONFIG.maxSquadSize,
+      maxOverseas: eventDoc.maxOverseas || MINI_AUCTION_CONFIG.maxOverseas,
+      prizeLabel: eventDoc.prizeLabel || MINI_AUCTION_CONFIG.prizeLabel,
       teamAssignments,
     };
 
@@ -529,27 +947,137 @@ export const eventService = {
       ...eventDoc,
       status: 'live',
       liveRoomId: roomId,
+      isPinned: true,
       updatedAt: Date.now(),
     };
-    await setDoc(doc(db, 'events', MINI_AUCTION_CONFIG.eventId), updatedEvent);
-    saveCache(updatedEvent);
+    await setDoc(doc(db, 'events', eventId), updatedEvent);
+    upsertEventInCache(updatedEvent);
 
     return { event: updatedEvent, room: tournamentRoom };
   },
 
   /**
-   * Admin-only helper to reopen bookings if needed before Dec 12.
+   * Admin-only helper to update an event status.
    */
-  async setEventStatus(status: TournamentEventDoc['status']): Promise<TournamentEventDoc> {
-    const current = await this.getMiniAuctionEvent(true);
+  async setEventStatus(
+    status: TournamentEventDoc['status'],
+    eventId: string = MINI_AUCTION_CONFIG.eventId
+  ): Promise<TournamentEventDoc> {
+    const current = await this.getMiniAuctionEvent(true, eventId);
     const updated: TournamentEventDoc = {
       ...current,
       status,
       liveRoomId: status === 'booking_open' ? null : current.liveRoomId,
       updatedAt: Date.now(),
     };
-    await setDoc(doc(db, 'events', MINI_AUCTION_CONFIG.eventId), updated);
-    saveCache(updated);
+    await setDoc(doc(db, 'events', eventId), updated);
+    upsertEventInCache(updated);
     return updated;
+  },
+
+  /**
+   * Admin-only abandon control: terminates/deletes any active live tournament room
+   * and resets the event cleanly back to booking_open.
+   */
+  async abandonLiveTournament(
+    eventId: string = MINI_AUCTION_CONFIG.eventId
+  ): Promise<TournamentEventDoc> {
+    const current = await this.getMiniAuctionEvent(true, eventId);
+    const activeRoomId =
+      current.liveRoomId ||
+      (eventId === MINI_AUCTION_CONFIG.eventId ? MINI_AUCTION_CONFIG.liveRoomCode : null);
+
+    if (activeRoomId) {
+      try {
+        await deleteDoc(doc(db, 'rooms', activeRoomId));
+      } catch {
+        // Room might already be removed or never created
+      }
+    }
+
+    const updated: TournamentEventDoc = {
+      ...current,
+      status: 'booking_open',
+      liveRoomId: null,
+      updatedAt: Date.now(),
+    };
+    await setDoc(doc(db, 'events', eventId), updated);
+    upsertEventInCache(updated);
+    return updated;
+  },
+
+  /**
+   * Admin Solo 10-Team Testing Mode (You + 9 IPL Franchise Bots).
+   * Runs 100% locally in-memory (zero Firestore quota impact, never alters real user tickets).
+   */
+  launchSoloBotTournamentTest(
+    adminUser: UserProfile,
+    mode: 'mini' | 'mega',
+    userTeamCode: IplTeamCode = 'RCB'
+  ): Room {
+    const shortRand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const roomId = `solo_${mode}_${shortRand}`;
+    const purseLakhs = MINI_AUCTION_CONFIG.purseLakhs; // ₹125 Cr
+
+    const players: Room['players'] = {};
+    const squads: Room['squads'] = {};
+    const purses: Room['purses'] = {};
+    const teamAssignments: Record<string, IplTeamCode> = {};
+
+    squads[userTeamCode] = [];
+    purses[userTeamCode] = purseLakhs;
+    teamAssignments[adminUser.uid] = userTeamCode;
+    players[adminUser.uid] = {
+      uid: adminUser.uid,
+      displayName: `${userTeamCode} · ${adminUser.displayName}`,
+      photoURL: adminUser.photoURL,
+      teamCode: userTeamCode,
+      isBot: false,
+    };
+
+    IPL_TEAMS.forEach((team) => {
+      if (team.code === userTeamCode) return;
+      const botUid = `bot_${team.code}_${shortRand}`;
+      squads[team.code] = [];
+      purses[team.code] = purseLakhs;
+      teamAssignments[botUid] = team.code;
+      players[botUid] = {
+        uid: botUid,
+        displayName: `${team.code} AI Manager`,
+        photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${team.code}`,
+        teamCode: team.code,
+        isBot: true,
+      };
+    });
+
+    const testRoom: Room = {
+      roomId,
+      title:
+        mode === 'mega'
+          ? 'IPL Mega Auction 2026 (Solo Test vs 9 Bots)'
+          : 'IPL Mini Auction 2026 (Solo Test vs 9 Bots)',
+      hostId: adminUser.uid,
+      playersCount: 10,
+      revealTimer: 12,
+      isPublic: false,
+      status: 'active',
+      players,
+      squads,
+      purses,
+      auctionedPlayerIds: [],
+      skipVotes: [],
+      createdAt: Date.now(),
+      lastActivityAt: Date.now(),
+      isTournament: true,
+      eventId: mode === 'mega' ? 'ipl-mega-auction-test' : MINI_AUCTION_CONFIG.eventId,
+      purseLimit: purseLakhs,
+      minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
+      maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
+      maxOverseas: MINI_AUCTION_CONFIG.maxOverseas,
+      prizeLabel: mode === 'mega' ? 'Grand Trophy (Test)' : MINI_AUCTION_CONFIG.prizeLabel,
+      teamAssignments,
+    };
+
+    return dbService.registerLocalRoom(testRoom);
   },
 };

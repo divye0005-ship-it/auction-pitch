@@ -49,11 +49,40 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
 
   const addBot = async () => {
     if (playersArr.length >= room.playersCount) return;
-    
+
+    if (room.isTournament) {
+      const iplCodes: Array<'RCB' | 'MI' | 'KKR' | 'RR' | 'GT' | 'PBKS' | 'DC' | 'CSK' | 'SRH' | 'LSG'> = [
+        'RCB', 'MI', 'KKR', 'RR', 'GT', 'PBKS', 'DC', 'CSK', 'SRH', 'LSG',
+      ];
+      const takenCodes = new Set(Object.values(room.teamAssignments || {}));
+      const openCode = iplCodes.find((c) => !takenCodes.has(c));
+      if (!openCode) {
+        setLobbyNotice('All 10 IPL franchises are already filled!');
+        setTimeout(() => setLobbyNotice(null), 3000);
+        return;
+      }
+      const botId = `bot_${openCode}_${Math.random().toString(36).substring(2, 6)}`;
+      const purseLakhs = room.purseLimit || 12500;
+      const newBot = {
+        uid: botId,
+        displayName: `${openCode} AI Manager`,
+        photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${openCode}`,
+        teamCode: openCode,
+        isBot: true,
+      };
+      await dbService.updateRoom(room.roomId, {
+        [`players.${botId}`]: newBot,
+        [`squads.${openCode}`]: [],
+        [`purses.${openCode}`]: purseLakhs,
+        [`teamAssignments.${botId}`]: openCode,
+      });
+      return;
+    }
+
     const botId = `bot_${Math.random().toString(36).substring(2, 7)}`;
     const botNames = ["AuctionMaster", "BidBot", "CricketPro", "StatNerd", "GamerX"];
     const randomName = botNames[Math.floor(Math.random() * botNames.length)];
-    
+
     const newBot = {
       uid: botId,
       displayName: `${randomName} (BOT)`,
@@ -64,7 +93,7 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
     await dbService.updateRoom(room.roomId, {
       [`players.${botId}`]: newBot,
       [`squads.${botId}`]: [],
-      [`purses.${botId}`]: 10000
+      [`purses.${botId}`]: room.purseLimit || 10000
     });
   };
 

@@ -5,14 +5,27 @@ import {
   XCircle,
   RefreshCw,
   Rocket,
-  RotateCcw,
   Users,
   Clock,
   AlertCircle,
+  Bot,
+  Trash2,
+  Zap,
+  Calendar,
+  Pin,
+  PinOff,
+  Ticket,
+  IndianRupee,
+  Gift,
+  ArrowRight,
 } from 'lucide-react';
-import { EventTicketSlot, Room, TournamentEventDoc, UserProfile } from '../types';
-import { IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
-import { eventService, getEventWaveMetrics } from '../services/eventService';
+import { EventTicketSlot, IplTeamCode, Room, TournamentEventDoc, UserProfile } from '../types';
+import { ADMIN_EMAILS, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import {
+  eventService,
+  formatEventStartLabel,
+  getEventWaveMetrics,
+} from '../services/eventService';
 import TeamLogo from './TeamLogo';
 
 interface AdminReviewPanelProps {
@@ -21,29 +34,64 @@ interface AdminReviewPanelProps {
   onNotify: (msg: string) => void;
 }
 
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+function defaultScheduleDateInput(): string {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  d.setMinutes(0, 0, 0);
+  return toLocalDateTimeInputValue(d);
+}
+
 const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
   user,
   onLaunchedRoom,
   onNotify,
 }) => {
-  const [eventDoc, setEventDoc] = useState<TournamentEventDoc | null>(null);
+  const [events, setEvents] = useState<TournamentEventDoc[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<string>(MINI_AUCTION_CONFIG.eventId);
   const [bookings, setBookings] = useState<EventTicketSlot[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending_review' | 'approved' | 'rejected'>('all');
   const [loading, setLoading] = useState(true);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
-  const [launching, setLaunching] = useState(false);
+  const [busyEventId, setBusyEventId] = useState<string | null>(null);
+  const [selectedTestTeam, setSelectedTestTeam] = useState<IplTeamCode>('RCB');
 
-  const loadData = async () => {
+  // Launch / Schedule IPL Auction Form State
+  const [auctionType, setAuctionType] = useState<'mini' | 'mega'>('mini');
+  const [entryPrice, setEntryPrice] = useState<0 | 9>(0);
+  const [customTitle, setCustomTitle] = useState<string>('IPL Mini Auction Live');
+  const [titleTouched, setTitleTouched] = useState<boolean>(false);
+  const [prizeLabel, setPrizeLabel] = useState<string>('Champion Trophy');
+  const [prizeTouched, setPrizeTouched] = useState<boolean>(false);
+  const [scheduleDateTime, setScheduleDateTime] = useState<string>(() => defaultScheduleDateInput());
+  const [pinOnRooms, setPinOnRooms] = useState<boolean>(true);
+  const [fillBotsOnLaunch, setFillBotsOnLaunch] = useState<boolean>(false);
+  const [submittingAction, setSubmittingAction] = useState<'schedule' | 'launch' | null>(null);
+
+  const selectedEvent =
+    events.find((e) => e.eventId === selectedEventId) || events[0] || null;
+
+  const loadData = async (targetEventId?: string) => {
     setLoading(true);
     try {
-      const [ev, list] = await Promise.all([
-        eventService.getMiniAuctionEvent(true),
-        eventService.getAllBookingsForAdmin(),
-      ]);
-      setEventDoc(ev);
+      const allEvents = await eventService.getAllEvents(true);
+      setEvents(allEvents);
+      const activeId =
+        targetEventId && allEvents.some((e) => e.eventId === targetEventId)
+          ? targetEventId
+          : allEvents.some((e) => e.eventId === selectedEventId)
+            ? selectedEventId
+            : allEvents[0]?.eventId || MINI_AUCTION_CONFIG.eventId;
+      setSelectedEventId(activeId);
+      const list = await eventService.getAllBookingsForAdmin(activeId);
       setBookings(list);
     } catch (err: any) {
-      onNotify(err?.message || 'Failed to load bookings.');
+      onNotify(err?.message || 'Failed to load admin events & bookings.');
     } finally {
       setLoading(false);
     }
@@ -52,6 +100,196 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
   useEffect(() => {
     loadData();
   }, []);
+
+  const handleSelectEventForReview = async (eventId: string) => {
+    setSelectedEventId(eventId);
+    try {
+      const list = await eventService.getAllBookingsForAdmin(eventId);
+      setBookings(list);
+    } catch (err: any) {
+      onNotify(err?.message || 'Could not load bookings for selected event.');
+    }
+  };
+
+  const handleAuctionTypeChange = (nextType: 'mini' | 'mega') => {
+    setAuctionType(nextType);
+    if (!titleTouched) {
+      setCustomTitle(nextType === 'mega' ? 'IPL Mega Auction 2026' : 'IPL Mini Auction 2026');
+    }
+  };
+
+  const handleEntryPriceChange = (nextPrice: 0 | 9) => {
+    setEntryPrice(nextPrice);
+    if (!prizeTouched) {
+      setPrizeLabel(nextPrice === 0 ? 'Champion Trophy' : MINI_AUCTION_CONFIG.prizeLabel);
+    }
+  };
+
+  const applySchedulePreset = (preset: '30m' | 'tonight8' | 'tomorrow12') => {
+    const now = new Date();
+    if (preset === '30m') {
+      const d = new Date(now.getTime() + 30 * 60 * 1000);
+      setScheduleDateTime(toLocalDateTimeInputValue(d));
+    } else if (preset === 'tonight8') {
+      const d = new Date(now);
+      d.setHours(20, 0, 0, 0);
+      if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1);
+      setScheduleDateTime(toLocalDateTimeInputValue(d));
+    } else {
+      const d = new Date(now);
+      d.setDate(d.getDate() + 1);
+      d.setHours(12, 0, 0, 0);
+      setScheduleDateTime(toLocalDateTimeInputValue(d));
+    }
+  };
+
+  const handleScheduleEvent = async () => {
+    const parsedDate = new Date(scheduleDateTime);
+    if (Number.isNaN(parsedDate.getTime())) {
+      onNotify('Please pick a valid date & time to schedule the auction.');
+      return;
+    }
+    setSubmittingAction('schedule');
+    try {
+      const created = await eventService.createScheduledEvent({
+        title: customTitle,
+        auctionType,
+        dealPrice: entryPrice,
+        startTimeIso: parsedDate.toISOString(),
+        prizeLabel,
+        isPinned: pinOnRooms,
+      });
+      setEvents((prev) => [created, ...prev.filter((e) => e.eventId !== created.eventId)]);
+      setSelectedEventId(created.eventId);
+      setBookings([]);
+      onNotify(
+        `Scheduled "${created.title}" (${entryPrice === 0 ? 'FREE' : '₹9'}) for ${formatEventStartLabel(
+          created.startTimeIso
+        )}${pinOnRooms ? ' and pinned on Rooms!' : '!'}`
+      );
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to schedule IPL auction.');
+    } finally {
+      setSubmittingAction(null);
+    }
+  };
+
+  const handleLaunchNewAuctionNow = async () => {
+    setSubmittingAction('launch');
+    try {
+      const { event, room } = await eventService.launchInstantAuctionNow(user, {
+        title: customTitle,
+        auctionType,
+        dealPrice: entryPrice,
+        startTimeIso: new Date().toISOString(),
+        prizeLabel,
+        isPinned: pinOnRooms,
+        adminTeamCode: selectedTestTeam,
+        fillWithBots: fillBotsOnLaunch,
+      });
+      setEvents((prev) => [event, ...prev.filter((e) => e.eventId !== event.eventId)]);
+      setSelectedEventId(event.eventId);
+      onNotify(
+        `Launched "${event.title}" (${entryPrice === 0 ? 'FREE' : '₹9'}) LIVE!${
+          pinOnRooms ? ' Pinned at top of Rooms.' : ''
+        }`
+      );
+      onLaunchedRoom(room);
+    } catch (err: any) {
+      onNotify(err?.message || 'Could not launch IPL auction right now.');
+    } finally {
+      setSubmittingAction(null);
+    }
+  };
+
+  const handleLaunchExistingEvent = async (
+    ev: TournamentEventDoc,
+    mode: 'lobby' | 'bots'
+  ) => {
+    setBusyEventId(ev.eventId);
+    try {
+      const { event, room } = await eventService.launchMiniAuctionRoom(user, ev.eventId, {
+        fillUnbookedWithBots: mode === 'bots',
+        startAsWaitingLobby: mode === 'lobby',
+      });
+      setEvents((prev) => prev.map((item) => (item.eventId === event.eventId ? event : item)));
+      onNotify(`"${event.title}" is now LIVE! Room ${room.roomId} opened.`);
+      onLaunchedRoom(room);
+    } catch (err: any) {
+      onNotify(err?.message || 'Could not launch tournament room.');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
+
+  const handleAbandonEvent = async (ev: TournamentEventDoc) => {
+    setBusyEventId(ev.eventId);
+    try {
+      const updated = await eventService.abandonLiveTournament(ev.eventId);
+      setEvents((prev) => prev.map((item) => (item.eventId === updated.eventId ? updated : item)));
+      onNotify(`Abandoned live room for "${ev.title}" and reopened bookings.`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to abandon live auction.');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
+
+  const handleToggleEventPrice = async (ev: TournamentEventDoc) => {
+    const nextPrice: 0 | 9 = ev.dealPrice === 0 ? 9 : 0;
+    setBusyEventId(ev.eventId);
+    try {
+      const updated = await eventService.updateEventSettings(ev.eventId, {
+        dealPrice: nextPrice,
+      });
+      setEvents((prev) => prev.map((item) => (item.eventId === updated.eventId ? updated : item)));
+      onNotify(`Updated "${ev.title}" entry fee to ${nextPrice === 0 ? 'FREE (₹0)' : '₹9'}.`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to switch entry fee.');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
+
+  const handleToggleEventPin = async (ev: TournamentEventDoc) => {
+    const nextPinned = ev.isPinned === false;
+    setBusyEventId(ev.eventId);
+    try {
+      const updated = await eventService.updateEventSettings(ev.eventId, {
+        isPinned: nextPinned,
+      });
+      setEvents((prev) => prev.map((item) => (item.eventId === updated.eventId ? updated : item)));
+      onNotify(
+        nextPinned
+          ? `Pinned "${ev.title}" to top of Rooms section.`
+          : `Unpinned "${ev.title}" from Rooms section.`
+      );
+    } catch (err: any) {
+      onNotify(err?.message || 'Failed to toggle pin.');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
+
+  const handleDeleteEvent = async (ev: TournamentEventDoc) => {
+    setBusyEventId(ev.eventId);
+    try {
+      await eventService.deleteScheduledEvent(ev.eventId);
+      const remaining = events.filter((item) => item.eventId !== ev.eventId);
+      setEvents(remaining);
+      if (selectedEventId === ev.eventId) {
+        const nextId = remaining[0]?.eventId || MINI_AUCTION_CONFIG.eventId;
+        setSelectedEventId(nextId);
+        const list = await eventService.getAllBookingsForAdmin(nextId);
+        setBookings(list);
+      }
+      onNotify(`Deleted scheduled auction "${ev.title}".`);
+    } catch (err: any) {
+      onNotify(err?.message || 'Could not delete event.');
+    } finally {
+      setBusyEventId(null);
+    }
+  };
 
   const handleDecision = async (
     booking: EventTicketSlot,
@@ -64,7 +302,9 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
         decision,
         decision === 'rejected' ? 'UPI payment not received' : undefined
       );
-      setEventDoc(updatedEvent);
+      setEvents((prev) =>
+        prev.map((item) => (item.eventId === updatedEvent.eventId ? updatedEvent : item))
+      );
       setBookings((prev) =>
         prev.map((b) =>
           b.bookingId === booking.bookingId
@@ -89,33 +329,15 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
     }
   };
 
-  const handleLaunchTournament = async () => {
-    setLaunching(true);
-    try {
-      const { event, room } = await eventService.launchMiniAuctionRoom(user);
-      setEventDoc(event);
-      onNotify(
-        `IPL Mini Auction launched! Active teams loaded (unbooked teams abandoned).`
-      );
-      onLaunchedRoom(room);
-    } catch (err: any) {
-      onNotify(err?.message || 'Could not launch tournament room.');
-    } finally {
-      setLaunching(false);
-    }
+  const handleLaunchSoloTest = (mode: 'mini' | 'mega') => {
+    const room = eventService.launchSoloBotTournamentTest(user, mode, selectedTestTeam);
+    onNotify(
+      `Started Solo ${mode === 'mega' ? 'IPL Mega' : 'IPL Mini'} Auction Test as ${selectedTestTeam} vs 9 AI Franchise Bots!`
+    );
+    onLaunchedRoom(room);
   };
 
-  const handleReopenBooking = async () => {
-    try {
-      const updated = await eventService.setEventStatus('booking_open');
-      setEventDoc(updated);
-      onNotify('Mini Auction ticket bookings reopened.');
-    } catch (err: any) {
-      onNotify(err?.message || 'Failed to reopen bookings.');
-    }
-  };
-
-  const metrics = eventDoc ? getEventWaveMetrics(eventDoc) : null;
+  const metrics = selectedEvent ? getEventWaveMetrics(selectedEvent) : null;
   const pendingCount = bookings.filter((b) => b.status === 'pending_review').length;
   const approvedCount = bookings.filter((b) => b.status === 'approved').length;
   const rejectedCount = bookings.filter((b) => b.status === 'rejected').length;
@@ -128,240 +350,696 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
       {/* Admin Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-amber-400">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-amber-400">
             <ShieldCheck className="w-4 h-4" />
-            <span>Admin Payment Review Console · {MINI_AUCTION_CONFIG.adminEmail}</span>
+            <span>Admin Control Console · {ADMIN_EMAILS.join(' & ')}</span>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tight font-display text-white mt-1">
-            Mini Auction Ticket Review
+            IPL Auction Launcher &amp; Admin
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Confirmed passes auto-approve in backend once users complete ₹9 UPI on <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>. Only <strong className="text-white">{MINI_AUCTION_CONFIG.adminEmail}</strong> can reject unpaid claims and release the seat.
+            Launch any IPL Mini or Mega Auction anytime for <strong className="text-emerald-300">FREE</strong> or{' '}
+            <strong className="text-amber-300">₹9</strong>, schedule &amp; pin events on Rooms, or manage UPI claims on{' '}
+            <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => loadData(selectedEventId)}
+          disabled={loading}
+          className="px-3.5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Refresh All</span>
+        </button>
+      </div>
+
+      {/* LAUNCH OR SCHEDULE IPL AUCTION (FREE ₹0 vs ₹9 TOGGLE + PIN TO ROOMS) */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-cyan-500/12 via-[#0d1422] to-emerald-500/10 border border-cyan-400/35 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-cyan-300 uppercase tracking-wider">
+              <Rocket className="w-4 h-4 text-cyan-400" />
+              <span>Launch Anytime or Schedule &amp; Pin IPL Auction</span>
+            </div>
+            <p className="text-[11px] text-slate-300 mt-0.5">
+              Toggle Free (₹0) or ₹9 entry, launch right now or pick a future date/time—scheduled auctions automatically pin at the top of Rooms.
+            </p>
+          </div>
+        </div>
+
+        {/* Row 1: Format Toggle + Free vs ₹9 Entry Fee Toggle */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Format Toggle */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold text-slate-300 block">
+              Auction Format
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/50 border border-white/10">
+              <button
+                type="button"
+                onClick={() => handleAuctionTypeChange('mini')}
+                className={`py-2 px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                  auctionType === 'mini'
+                    ? 'bg-amber-400 text-black'
+                    : 'text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                IPL Mini Auction
+              </button>
+              <button
+                type="button"
+                onClick={() => handleAuctionTypeChange('mega')}
+                className={`py-2 px-3 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                  auctionType === 'mega'
+                    ? 'bg-purple-500 text-white'
+                    : 'text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                IPL Mega Auction
+              </button>
+            </div>
+          </div>
+
+          {/* Entry Fee Toggle: FREE (₹0) vs Paid (₹9) */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold text-slate-300 block">
+              Entry Fee Mode
+            </label>
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/50 border border-white/10">
+              <button
+                type="button"
+                onClick={() => handleEntryPriceChange(0)}
+                className={`py-2 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  entryPrice === 0
+                    ? 'bg-emerald-400 text-black'
+                    : 'text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>FREE (₹0)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleEntryPriceChange(9)}
+                className={`py-2 px-3 rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  entryPrice === 9
+                    ? 'bg-amber-400 text-black'
+                    : 'text-slate-300 hover:bg-white/5'
+                }`}
+              >
+                <IndianRupee className="w-3.5 h-3.5" />
+                <span>Paid Pass (₹9)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Title + Prize + Schedule Date/Time */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label
+              htmlFor="admin-auction-title"
+              className="text-[11px] font-bold text-slate-300 block mb-1"
+            >
+              Auction Title
+            </label>
+            <input
+              id="admin-auction-title"
+              type="text"
+              maxLength={120}
+              value={customTitle}
+              onChange={(e) => {
+                setTitleTouched(true);
+                setCustomTitle(e.target.value);
+              }}
+              placeholder="e.g. Sunday Night IPL Mini Auction"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="admin-auction-prize"
+              className="text-[11px] font-bold text-slate-300 block mb-1"
+            >
+              Prize / Reward Label
+            </label>
+            <input
+              id="admin-auction-prize"
+              type="text"
+              maxLength={80}
+              value={prizeLabel}
+              onChange={(e) => {
+                setPrizeTouched(true);
+                setPrizeLabel(e.target.value);
+              }}
+              placeholder="e.g. Smartwatch or Trophy"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-xs font-semibold text-white placeholder:text-slate-500"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="admin-schedule-datetime"
+              className="text-[11px] font-bold text-slate-300 block mb-1"
+            >
+              Schedule Date &amp; Time
+            </label>
+            <input
+              id="admin-schedule-datetime"
+              type="datetime-local"
+              value={scheduleDateTime}
+              onChange={(e) => setScheduleDateTime(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-xs font-semibold text-white [color-scheme:dark]"
+            />
+          </div>
+        </div>
+
+        {/* Quick Time Presets + Options */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mr-1">
+              Quick Time:
+            </span>
+            <button
+              type="button"
+              onClick={() => applySchedulePreset('30m')}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-slate-200 cursor-pointer"
+            >
+              +30 Mins
+            </button>
+            <button
+              type="button"
+              onClick={() => applySchedulePreset('tonight8')}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-slate-200 cursor-pointer"
+            >
+              Tonight 8 PM
+            </button>
+            <button
+              type="button"
+              onClick={() => applySchedulePreset('tomorrow12')}
+              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-slate-200 cursor-pointer"
+            >
+              Tomorrow 12 PM
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={pinOnRooms}
+                onChange={(e) => setPinOnRooms(e.target.checked)}
+                className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
+              />
+              <span>Pin on Rooms section</span>
+            </label>
+
+            <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-200 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={fillBotsOnLaunch}
+                onChange={(e) => setFillBotsOnLaunch(e.target.checked)}
+                className="w-4 h-4 accent-cyan-400 rounded cursor-pointer"
+              />
+              <span>Auto-fill bots on instant launch</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Two Primary Actions: Schedule & Pin vs Launch Now */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <button
             type="button"
-            onClick={loadData}
-            disabled={loading}
-            className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+            disabled={submittingAction !== null}
+            onClick={handleScheduleEvent}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 disabled:opacity-60 text-black font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
+            <Calendar className="w-4 h-4" />
+            <span>
+              {submittingAction === 'schedule'
+                ? 'Scheduling...'
+                : `Schedule & Pin (${entryPrice === 0 ? 'FREE' : '₹9'})`}
+            </span>
           </button>
 
-          {eventDoc?.status === 'live' ? (
-            <button
-              type="button"
-              onClick={handleReopenBooking}
-              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-amber-300 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Reopen Bookings</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleLaunchTournament}
-              disabled={launching}
-              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 hover:brightness-105 disabled:opacity-60 text-black font-black text-xs uppercase tracking-wider inline-flex items-center gap-2 cursor-pointer"
-            >
-              <Rocket className="w-4 h-4" />
-              <span>{launching ? 'Launching...' : 'Launch Mini Auction (MINI26)'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={submittingAction !== null}
+            onClick={handleLaunchNewAuctionNow}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 disabled:opacity-60 text-black font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Rocket className="w-4 h-4" />
+            <span>
+              {submittingAction === 'launch'
+                ? 'Launching Live...'
+                : `Launch ${auctionType === 'mega' ? 'Mega' : 'Mini'} Now (${
+                    entryPrice === 0 ? 'FREE' : '₹9'
+                  })`}
+            </span>
+          </button>
         </div>
       </div>
 
-      {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
-        <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
-          <span className="text-[11px] text-slate-400 font-semibold block">Pending Review</span>
-          <span className="text-2xl font-black text-amber-400 mt-1 block">{pendingCount}</span>
-        </div>
-        <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
-          <span className="text-[11px] text-slate-400 font-semibold block">Approved Passes</span>
-          <span className="text-2xl font-black text-emerald-400 mt-1 block">{approvedCount}</span>
-        </div>
-        <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
-          <span className="text-[11px] text-slate-400 font-semibold block">Rejected Claims</span>
-          <span className="text-2xl font-black text-rose-400 mt-1 block">{rejectedCount}</span>
-        </div>
-        <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
-          <span className="text-[11px] text-slate-400 font-semibold block">Active Teams (of 10)</span>
-          <span className="text-2xl font-black text-cyan-400 mt-1 block">
-            {metrics ? `${metrics.activeTeamsCount}/10` : '--'}
+      {/* SCHEDULED & PINNED IPL AUCTIONS MANAGER */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Pin className="w-4 h-4 text-amber-400" />
+            <span>Scheduled &amp; Active IPL Auctions ({events.length})</span>
+          </h3>
+          <span className="text-[11px] text-slate-400">
+            Click any event to inspect its seats &amp; claims below
           </span>
         </div>
+
+        <div className="space-y-2.5">
+          {events.map((ev) => {
+            const evMetrics = getEventWaveMetrics(ev);
+            const isSelected = selectedEvent?.eventId === ev.eventId;
+            const isBusy = busyEventId === ev.eventId;
+            const isFree = ev.dealPrice === 0;
+            const isDefault = ev.eventId === MINI_AUCTION_CONFIG.eventId;
+
+            return (
+              <div
+                key={ev.eventId}
+                onClick={() => handleSelectEventForReview(ev.eventId)}
+                className={`p-3.5 rounded-2xl border transition-colors cursor-pointer flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+                  isSelected
+                    ? 'bg-cyan-500/10 border-cyan-400/50'
+                    : 'bg-white/[0.03] border-white/10 hover:border-white/25'
+                }`}
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-extrabold text-white truncate">
+                      {ev.title}
+                    </span>
+                    <span
+                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
+                        isFree
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                      }`}
+                    >
+                      {isFree ? 'FREE ₹0' : '₹9 PASS'}
+                    </span>
+                    <span
+                      className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-md ${
+                        ev.auctionType === 'mega'
+                          ? 'bg-purple-500/20 text-purple-300'
+                          : 'bg-cyan-500/20 text-cyan-300'
+                      }`}
+                    >
+                      {ev.auctionType === 'mega' ? 'Mega' : 'Mini'}
+                    </span>
+                    {ev.status === 'live' && (
+                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-500/25 text-rose-300">
+                        LIVE · {ev.liveRoomId}
+                      </span>
+                    )}
+                    {ev.isPinned !== false && (
+                      <span className="text-[10px] font-bold text-amber-300 inline-flex items-center gap-0.5">
+                        <Pin className="w-3 h-3 fill-amber-400" /> Pinned
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-400">
+                    <span className="inline-flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatEventStartLabel(ev.startTimeIso)}
+                    </span>
+                    <span>·</span>
+                    <span className="text-slate-300">Prize: {ev.prizeLabel}</span>
+                    <span>·</span>
+                    <span className="text-cyan-300 font-semibold tabular-nums">
+                      {evMetrics.activeTeamsCount}/10 Teams ({evMetrics.totalBookedCount}/20 Seats)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Admin Controls per Event */}
+                <div
+                  className="flex flex-wrap items-center gap-1.5 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleToggleEventPrice(ev)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    title="Switch between FREE and ₹9"
+                  >
+                    <Ticket className="w-3 h-3 text-amber-400" />
+                    <span>{isFree ? 'Set ₹9' : 'Set FREE'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleToggleEventPin(ev)}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/15 border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {ev.isPinned !== false ? (
+                      <>
+                        <PinOff className="w-3 h-3 text-slate-400" />
+                        <span>Unpin</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pin className="w-3 h-3 text-amber-400" />
+                        <span>Pin</span>
+                      </>
+                    )}
+                  </button>
+
+                  {ev.status === 'live' ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleAbandonEvent(ev)}
+                      className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500 border border-rose-500/40 text-[11px] font-extrabold text-rose-200 hover:text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Abandon Live</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleLaunchExistingEvent(ev, 'lobby')}
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-400 hover:brightness-105 text-black text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Open live lobby so players can join"
+                      >
+                        <ArrowRight className="w-3 h-3" />
+                        <span>Open Live</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleLaunchExistingEvent(ev, 'bots')}
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-400 hover:brightness-105 text-black text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title="Start immediately with bots filling empty franchises"
+                      >
+                        <Rocket className="w-3 h-3" />
+                        <span>Start w/ Bots</span>
+                      </button>
+                    </>
+                  )}
+
+                  {!isDefault && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleDeleteEvent(ev)}
+                      className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/25 border border-white/10 text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50"
+                      title="Delete scheduled event"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Live 10-Team Seat Occupancy Board */}
-      <div>
-        <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-          <Users className="w-4 h-4 text-cyan-400" />
-          <span>10-Franchise Live Seat Matrix (Unbooked Teams Auto-Abandoned on Launch)</span>
-        </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+      {/* SOLO TESTING SANDBOX — PLAY ALONE VS 9 IPL FRANCHISE BOTS */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-amber-500/12 via-[#0f1522] to-purple-500/12 border border-amber-400/35 space-y-4">
+        <div>
+          <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+            <Bot className="w-4 h-4 text-amber-400" />
+            <span>Admin Solo Test Mode · 10 IPL Teams (You + 9 Smart AI Bots)</span>
+          </div>
+          <p className="text-[11px] text-slate-300 mt-0.5">
+            Pick your franchise for instant solo testing (also used as your team when launching a new auction above).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
           {IPL_TEAMS.map((team) => {
-            const s1 = eventDoc?.seats?.[`${team.code}_1`] || null;
-            const s2 = eventDoc?.seats?.[`${team.code}_2`] || null;
+            const active = selectedTestTeam === team.code;
             return (
-              <div
+              <button
                 key={team.code}
-                className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2"
+                type="button"
+                onClick={() => setSelectedTestTeam(team.code)}
+                className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-amber-400/20 border-amber-400 text-white'
+                    : 'bg-black/40 border-white/10 text-slate-400 hover:border-white/25 hover:text-white'
+                }`}
               >
-                <div className="flex items-center gap-2">
-                  <TeamLogo code={team.code} size="sm" />
-                  <span className="text-xs font-black text-white">{team.code}</span>
-                </div>
-                <div className="text-[11px] space-y-1">
-                  <div className="truncate text-slate-300">
-                    S1:{' '}
-                    {s1 ? (
-                      <span
-                        className={
-                          s1.status === 'approved' ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'
-                        }
-                      >
-                        {s1.userName}
-                      </span>
-                    ) : (
-                      <span className="text-slate-500">Empty</span>
-                    )}
-                  </div>
-                  <div className="truncate text-slate-300">
-                    S2:{' '}
-                    {s2 ? (
-                      <span
-                        className={
-                          s2.status === 'approved' ? 'text-emerald-400 font-bold' : 'text-amber-300 font-bold'
-                        }
-                      >
-                        {s2.userName}
-                      </span>
-                    ) : (
-                      <span className="text-slate-500">Empty</span>
-                    )}
-                  </div>
-                </div>
-              </div>
+                <TeamLogo code={team.code} size={24} />
+                <span className="text-[10px] font-extrabold">{team.code}</span>
+              </button>
             );
           })}
         </div>
-      </div>
 
-      {/* Filter Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { key: 'all', label: `All (${bookings.length})` },
-            { key: 'pending_review', label: `Pending (${pendingCount})` },
-            { key: 'approved', label: `Approved (${approvedCount})` },
-            { key: 'rejected', label: `Rejected (${rejectedCount})` },
-          ] as const
-        ).map((tab) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <button
-            key={tab.key}
             type="button"
-            onClick={() => setFilter(tab.key)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-              filter === tab.key
-                ? 'bg-cyan-400 text-black'
-                : 'bg-white/5 text-slate-300 hover:bg-white/10'
-            }`}
+            onClick={() => handleLaunchSoloTest('mini')}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 text-black font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer"
           >
-            {tab.label}
+            <Zap className="w-4 h-4" />
+            <span>Test IPL Mini Auction ({selectedTestTeam} vs 9 Bots)</span>
           </button>
-        ))}
+          <button
+            type="button"
+            onClick={() => handleLaunchSoloTest('mega')}
+            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-purple-500 to-cyan-400 hover:brightness-105 text-black font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Rocket className="w-4 h-4" />
+            <span>Test IPL Mega Auction ({selectedTestTeam} vs 9 Bots)</span>
+          </button>
+        </div>
       </div>
 
-      {/* Bookings List */}
-      {loading ? (
-        <div className="py-10 text-center text-xs text-slate-400">Loading payment claims...</div>
-      ) : filteredBookings.length === 0 ? (
-        <div className="py-10 rounded-2xl bg-white/[0.02] border border-white/10 text-center space-y-2">
-          <AlertCircle className="w-6 h-6 text-slate-500 mx-auto" />
-          <p className="text-xs font-semibold text-slate-400">No ticket claims in this category yet.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {filteredBookings.map((booking) => {
-            const isBusy = busyBookingId === booking.bookingId;
-            return (
-              <div
-                key={booking.bookingId}
-                className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
-              >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <TeamLogo code={booking.teamCode} size="sm" />
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <span className="font-black text-white">{booking.userName}</span>
-                      <span className="text-slate-500">·</span>
-                      <span className="font-bold text-cyan-300">
-                        {booking.teamCode} Seat #{booking.slotNumber}
-                      </span>
-                      <span className="text-slate-500">·</span>
-                      <span
-                        className={`font-bold ${
-                          booking.status === 'approved'
-                            ? 'text-emerald-400'
-                            : booking.status === 'rejected'
-                              ? 'text-rose-400'
-                              : 'text-amber-300'
-                        }`}
-                      >
-                        {booking.status === 'approved'
-                          ? 'Approved'
-                          : booking.status === 'rejected'
-                            ? 'Rejected'
-                            : 'Pending Review'}
-                      </span>
-                    </div>
+      {/* SELECTED EVENT SEAT MATRIX & TICKET CLAIMS */}
+      {selectedEvent && (
+        <div className="space-y-5 pt-2 border-t border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-400 block">
+                Inspecting Event
+              </span>
+              <h3 className="text-lg font-black text-white">
+                {selectedEvent.title}{' '}
+                <span className="text-xs font-bold text-slate-400">
+                  ({selectedEvent.dealPrice === 0 ? 'FREE' : '₹9'} ·{' '}
+                  {formatEventStartLabel(selectedEvent.startTimeIso)})
+                </span>
+              </h3>
+            </div>
+          </div>
 
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-                      <span>{booking.userEmail}</span>
-                      <span>·</span>
-                      <span className="font-mono text-slate-200">
-                        UTR/Ref: {booking.utr || 'Not entered'}
-                      </span>
-                      <span>·</span>
-                      <span className="inline-flex items-center gap-1 tabular-nums">
-                        <Clock className="w-3 h-3" />
-                        {new Date(booking.claimedAt).toLocaleString()}
-                      </span>
+          {/* KPI Summary Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+              <span className="text-[11px] text-slate-400 font-semibold block">Pending Review</span>
+              <span className="text-2xl font-black text-amber-400 mt-1 block">{pendingCount}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+              <span className="text-[11px] text-slate-400 font-semibold block">Approved Passes</span>
+              <span className="text-2xl font-black text-emerald-400 mt-1 block">{approvedCount}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+              <span className="text-[11px] text-slate-400 font-semibold block">Rejected Claims</span>
+              <span className="text-2xl font-black text-rose-400 mt-1 block">{rejectedCount}</span>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10">
+              <span className="text-[11px] text-slate-400 font-semibold block">Active Teams (of 10)</span>
+              <span className="text-2xl font-black text-cyan-400 mt-1 block">
+                {metrics ? `${metrics.activeTeamsCount}/10` : '--'}
+              </span>
+            </div>
+          </div>
+
+          {/* Live 10-Team Seat Occupancy Board */}
+          <div>
+            <h4 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
+              <Users className="w-4 h-4 text-cyan-400" />
+              <span>10-Franchise Live Seat Matrix</span>
+            </h4>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              {IPL_TEAMS.map((team) => {
+                const s1 = selectedEvent.seats?.[`${team.code}_1`] || null;
+                const s2 = selectedEvent.seats?.[`${team.code}_2`] || null;
+                return (
+                  <div
+                    key={team.code}
+                    className="p-3 rounded-xl bg-black/40 border border-white/10 space-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <TeamLogo code={team.code} size={24} />
+                      <span className="text-xs font-black text-white">{team.code}</span>
+                    </div>
+                    <div className="text-[11px] space-y-1">
+                      <div className="truncate text-slate-300">
+                        S1:{' '}
+                        {s1 ? (
+                          <span
+                            className={
+                              s1.status === 'approved'
+                                ? 'text-emerald-400 font-bold'
+                                : 'text-amber-300 font-bold'
+                            }
+                          >
+                            {s1.userName}
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Empty</span>
+                        )}
+                      </div>
+                      <div className="truncate text-slate-300">
+                        S2:{' '}
+                        {s2 ? (
+                          <span
+                            className={
+                              s2.status === 'approved'
+                                ? 'text-emerald-400 font-bold'
+                                : 'text-amber-300 font-bold'
+                            }
+                          >
+                            {s2.userName}
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">Empty</span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
+                );
+              })}
+            </div>
+          </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {booking.status !== 'approved' && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDecision(booking, 'approved')}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Approve</span>
-                    </button>
-                  )}
-                  {booking.status !== 'rejected' && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDecision(booking, 'rejected')}
-                      className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 disabled:opacity-50 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Reject &amp; Free Seat</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {/* Filter Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { key: 'all', label: `All (${bookings.length})` },
+                { key: 'pending_review', label: `Pending (${pendingCount})` },
+                { key: 'approved', label: `Approved (${approvedCount})` },
+                { key: 'rejected', label: `Rejected (${rejectedCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => setFilter(tab.key)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                  filter === tab.key
+                    ? 'bg-cyan-400 text-black'
+                    : 'bg-white/5 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Bookings List */}
+          {loading ? (
+            <div className="py-10 text-center text-xs text-slate-400">Loading claims...</div>
+          ) : filteredBookings.length === 0 ? (
+            <div className="py-10 rounded-2xl bg-white/[0.02] border border-white/10 text-center space-y-2">
+              <AlertCircle className="w-6 h-6 text-slate-500 mx-auto" />
+              <p className="text-xs font-semibold text-slate-400">
+                No ticket claims in this category for {selectedEvent.title}.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredBookings.map((booking) => {
+                const isBusy = busyBookingId === booking.bookingId;
+                return (
+                  <div
+                    key={booking.bookingId}
+                    className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  >
+                    <div className="flex items-start gap-3.5 min-w-0">
+                      <TeamLogo code={booking.teamCode} size={28} />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="font-black text-white">{booking.userName}</span>
+                          <span className="text-slate-500">·</span>
+                          <span className="font-bold text-cyan-300">
+                            {booking.teamCode} Seat #{booking.slotNumber}
+                          </span>
+                          <span className="text-slate-500">·</span>
+                          <span className="font-bold text-slate-300">
+                            {booking.amountPaid === 0 ? 'FREE' : `₹${booking.amountPaid ?? 9}`}
+                          </span>
+                          <span className="text-slate-500">·</span>
+                          <span
+                            className={`font-bold ${
+                              booking.status === 'approved'
+                                ? 'text-emerald-400'
+                                : booking.status === 'rejected'
+                                  ? 'text-rose-400'
+                                  : 'text-amber-300'
+                            }`}
+                          >
+                            {booking.status === 'approved'
+                              ? 'Approved'
+                              : booking.status === 'rejected'
+                                ? 'Rejected'
+                                : 'Pending Review'}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
+                          <span>{booking.userEmail}</span>
+                          <span>·</span>
+                          <span className="font-mono text-slate-200">
+                            UTR/Ref: {booking.utr || 'Not entered'}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1 tabular-nums">
+                            <Clock className="w-3 h-3" />
+                            {new Date(booking.claimedAt).toLocaleString()}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      {booking.status !== 'approved' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDecision(booking, 'approved')}
+                          className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                      )}
+                      {booking.status !== 'rejected' && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleDecision(booking, 'rejected')}
+                          className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 disabled:opacity-50 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject &amp; Free Seat</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

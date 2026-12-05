@@ -34,6 +34,7 @@ export type IplTeamCode = 'RCB' | 'MI' | 'KKR' | 'RR' | 'GT' | 'PBKS' | 'DC' | '
 
 export interface EventTicketSlot {
   bookingId: string;
+  eventId?: string;
   teamCode: IplTeamCode;
   slotNumber: 1 | 2;
   userId: string;
@@ -41,6 +42,7 @@ export interface EventTicketSlot {
   userEmail: string;
   photoURL?: string;
   utr?: string;
+  amountPaid?: number;
   status: 'pending_review' | 'approved' | 'rejected';
   claimedAt: number;
   reviewedAt?: number;
@@ -50,6 +52,8 @@ export interface EventTicketSlot {
 export interface TournamentEventDoc {
   eventId: string;
   title: string;
+  auctionType?: 'mini' | 'mega';
+  isPinned?: boolean;
   startTimeIso: string;
   status: 'booking_open' | 'live' | 'completed';
   liveRoomId?: string | null;
@@ -61,6 +65,7 @@ export interface TournamentEventDoc {
   maxSquadSize: number;
   maxOverseas: number;
   seats: Record<string, EventTicketSlot | null>;
+  createdAt?: number;
   updatedAt?: number;
 }
 

@@ -237,6 +237,13 @@ function notifyLocalMessages(roomId: string) {
 }
 
 export const dbService = {
+  // Register a brand-new 100% local in-memory room (e.g. Solo 10-Team IPL Bot Test)
+  registerLocalRoom(room: Room): Room {
+    saveLocalRoom(room.roomId, room);
+    notifyLocalRoom(room.roomId);
+    return room;
+  },
+
   // Promote room to 100% local in-memory (Zero reads / writes for games with only bots)
   makeRoomLocal(roomId: string): Room | null {
     let r = localRooms.get(roomId) || roomDocCache.get(roomId)?.data;

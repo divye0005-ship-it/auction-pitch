@@ -4,14 +4,15 @@ import { IPL_TEAM_MAP } from '../data/iplTeams';
 
 interface TeamLogoProps {
   code: IplTeamCode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | number;
   className?: string;
 }
 
-const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'w-9 h-9',
-  md: 'w-12 h-12',
-  lg: 'w-16 h-16',
+const SIZE_PIXELS: Record<'xs' | 'sm' | 'md' | 'lg', number> = {
+  xs: 20,
+  sm: 32,
+  md: 44,
+  lg: 60,
 };
 
 /**
@@ -20,7 +21,8 @@ const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
  */
 const TeamLogo: React.FC<TeamLogoProps> = ({ code, size = 'md', className = '' }) => {
   const team = IPL_TEAM_MAP[code];
-  const gradId = `crest-grad-${code}-${size}`;
+  const px = typeof size === 'number' ? size : SIZE_PIXELS[size] || 44;
+  const gradId = `crest-grad-${code}-${px}`;
 
   const renderEmblemMark = () => {
     switch (code) {
@@ -113,10 +115,16 @@ const TeamLogo: React.FC<TeamLogoProps> = ({ code, size = 'md', className = '' }
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center shrink-0 select-none ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative inline-flex items-center justify-center shrink-0 select-none ${className}`}
       title={team.name}
     >
-      <svg viewBox="0 0 64 64" className="w-full h-full drop-shadow-md" aria-hidden="true">
+      <svg
+        width={px}
+        height={px}
+        viewBox="0 0 64 64"
+        className="block shrink-0 drop-shadow-sm"
+        aria-hidden="true"
+      >
         <defs>
           <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stopColor={team.primaryColor} />
@@ -158,4 +166,4 @@ const TeamLogo: React.FC<TeamLogoProps> = ({ code, size = 'md', className = '' }
   );
 };
 
-export default TeamLogo;
+export default React.memo(TeamLogo);

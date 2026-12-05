@@ -28,7 +28,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() &&
-        request.auth.token.email == "divye0005@gmail.com" &&
+        request.auth.token.email in ["divye0005@gmail.com", "divye64@gmail.com"] &&
         request.auth.token.email_verified == true;
     }
 
@@ -92,23 +92,33 @@ service cloud.firestore {
              data.userName is string && data.text is string && data.text.size() < 500;
     }
 
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidTournamentEvent(data) {
       return hasOnlyAllowedFields(data, [
-               'eventId', 'title', 'startTimeIso', 'status', 'liveRoomId',
-               'originalPrice', 'dealPrice', 'prizeLabel', 'purseCrore',
-               'minSquadSize', 'maxSquadSize', 'maxOverseas', 'seats', 'updatedAt'
+               'eventId', 'title', 'auctionType', 'isPinned', 'startTimeIso', 'status',
+               'liveRoomId', 'originalPrice', 'dealPrice', 'prizeLabel', 'purseCrore',
+               'minSquadSize', 'maxSquadSize', 'maxOverseas', 'seats', 'createdAt', 'updatedAt'
              ]) &&
              data.eventId is string && data.eventId.size() > 0 && data.eventId.size() <= 64 &&
+             data.eventId.matches('^[a-zA-Z0-9_\\-]+$') &&
              data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
-             data.startTimeIso is string &&
+             (!('auctionType' in data) || data.auctionType in ['mini', 'mega']) &&
+             (!('isPinned' in data) || data.isPinned is bool) &&
+             data.startTimeIso is string && data.startTimeIso.size() <= 64 &&
              data.status in ['booking_open', 'live', 'completed'] &&
-             data.originalPrice is number &&
-             data.dealPrice is number &&
-             data.purseCrore is number &&
-             data.minSquadSize is number &&
-             data.maxSquadSize is number &&
-             data.maxOverseas is number &&
+             (data.liveRoomId == null || (data.liveRoomId is string && data.liveRoomId.size() <= 32)) &&
+             data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 9999 &&
+             data.dealPrice is number && data.dealPrice in [0, 9] &&
+             data.prizeLabel is string && data.prizeLabel.size() <= 80 &&
+             data.purseCrore is number && data.purseCrore >= 10 && data.purseCrore <= 500 &&
+             data.minSquadSize is number && data.minSquadSize >= 1 && data.minSquadSize <= 30 &&
+             data.maxSquadSize is number && data.maxSquadSize >= data.minSquadSize && data.maxSquadSize <= 35 &&
+             data.maxOverseas is number && data.maxOverseas >= 0 && data.maxOverseas <= 25 &&
              data.seats is map &&
+             (!('createdAt' in data) || data.createdAt is number) &&
              data.updatedAt is number;
     }
 
@@ -118,15 +128,19 @@ service cloud.firestore {
                'userName', 'userEmail', 'photoURL', 'utr', 'amountPaid',
                'status', 'claimedAt', 'createdAt'
              ]) &&
-             data.bookingId is string && data.bookingId.size() > 0 && data.bookingId.size() <= 128 &&
-             data.eventId is string && data.eventId == 'ipl-mini-auction-2026' &&
+             isValidId(data.bookingId) &&
+             data.eventId is string && data.eventId.size() > 0 && data.eventId.size() <= 64 &&
+             data.eventId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             existsAfter(/databases/$(database)/documents/events/$(data.eventId)) &&
              data.teamCode in ['RCB', 'MI', 'KKR', 'RR', 'GT', 'PBKS', 'DC', 'CSK', 'SRH', 'LSG'] &&
              data.slotNumber in [1, 2] &&
              data.userId == request.auth.uid &&
              data.userName is string && data.userName.size() > 0 && data.userName.size() <= 100 &&
              data.userEmail is string && data.userEmail.size() <= 150 &&
              data.utr is string && data.utr.size() <= 40 &&
-             data.amountPaid == 9 &&
+             data.amountPaid is number &&
+             data.amountPaid in [0, 9] &&
+             data.amountPaid == getAfter(/databases/$(database)/documents/events/$(data.eventId)).data.dealPrice &&
              data.status in ['approved', 'pending_review'] &&
              data.claimedAt is number;
     }
@@ -174,7 +188,16 @@ service cloud.firestore {
         (
           isValidRoom(request.resource.data) &&
           request.resource.data.hostId == resource.data.hostId &&
-          (!('isTournament' in resource.data) || resource.data.isTournament == false || request.auth.uid in resource.data.players)
+          (
+            !('isTournament' in resource.data) ||
+            resource.data.isTournament == false ||
+            request.auth.uid in resource.data.players ||
+            (
+              resource.data.status == 'waiting' &&
+              request.resource.data.status == 'waiting' &&
+              request.auth.uid in request.resource.data.players
+            )
+          )
         )
       );
       allow delete: if isAuthenticated() && (
@@ -200,14 +223,17 @@ service cloud.firestore {
     match /events/{eventId} {
       allow read: if true;
       allow create: if isAuthenticated() &&
+        isValidId(eventId) &&
         isValidTournamentEvent(request.resource.data) &&
-        (isAdmin() || request.resource.data.status == 'booking_open');
-      allow update: if isAuthenticated() && (
+        request.resource.data.eventId == eventId &&
+        (isAdmin() || (eventId == 'ipl-mini-auction-2026' && request.resource.data.status == 'booking_open'));
+      allow update: if isAuthenticated() &&
+        isValidId(eventId) && (
         isAdmin() ||
         (
           isValidTournamentEvent(request.resource.data) &&
-          resource.data.status == 'booking_open' &&
-          request.resource.data.status == 'booking_open' &&
+          resource.data.status in ['booking_open', 'live'] &&
+          request.resource.data.status == resource.data.status &&
           request.resource.data.liveRoomId == resource.data.liveRoomId &&
           request.resource.data.dealPrice == resource.data.dealPrice &&
           request.resource.data.originalPrice == resource.data.originalPrice &&
@@ -217,14 +243,14 @@ service cloud.firestore {
           request.resource.data.seats.diff(resource.data.seats).removedKeys().size() == 0
         )
       );
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() && isValidId(eventId);
     }
 
     // Private payment claim records (PII: email + UTR isolated strictly to owner & admin)
     match /eventBookings/{bookingId} {
       allow get, list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
-      allow create: if isAuthenticated() && isValidEventBookingCreate(request.resource.data);
-      allow update, delete: if isAdmin();
+      allow create: if isAuthenticated() && isValidId(bookingId) && isValidEventBookingCreate(request.resource.data);
+      allow update, delete: if isAdmin() && isValidId(bookingId);
     }
 
     // Health / connection test rule

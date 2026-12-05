@@ -5,8 +5,9 @@ import { dbService } from '../services/dbService';
 import AuctionCard, { SoldStatus } from './AuctionCard';
 import { getNextBidAmount } from '../lib/auctionUtils';
 import { IPL_TEAM_MAP } from '../data/iplTeams';
+import { getPlayerFallbackAvatar } from '../services/playerData';
 import TeamLogo from './TeamLogo';
-import { Zap, Plus, Timer as TimerIcon, Wallet, Users, SkipForward, Trophy, TrendingUp, Volume2, VolumeX, Globe, Gift, Shield } from 'lucide-react';
+import { Zap, Plus, Timer as TimerIcon, Wallet, Users, SkipForward, Trophy, TrendingUp, Volume2, VolumeX, Globe, Gift, Shield, ChevronDown, ChevronUp } from 'lucide-react';
 
 
 
@@ -40,6 +41,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const [timeLeft, setTimeLeft] = useState(room.revealTimer);
   const [bidPulse, setBidPulse] = useState(false);
   const [showSquads, setShowSquads] = useState(false);
+  const [expandAllTeams, setExpandAllTeams] = useState(true);
   const [bidNotice, setBidNotice] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const bidNoticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -135,11 +137,11 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         };
       })
       .sort((a, b) => {
-        if (a.code === myTeamCode) return -1;
-        if (b.code === myTeamCode) return 1;
+        // Highest remaining purse first, tie-break by squad size
+        if (b.purse !== a.purse) return b.purse - a.purse;
         return b.squadIds.length - a.squadIds.length;
       });
-  }, [isTournament, room.squads, room.purses, room.purseLimit, playersArr, playerMap, myTeamCode]);
+  }, [isTournament, room.squads, room.purses, room.purseLimit, playersArr, playerMap]);
 
   const visiblePlayers = React.useMemo(() => {
     // Show current user first, then host, then others, max 50 to prevent UI lag
@@ -244,8 +246,8 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   useEffect(() => {
     if (room.status === 'active' && !room.currentPlayerId) {
       const isHost = room.hostId === user.uid;
-      // Host triggers next player after 1.2s celebration buffer; non-host fallback after 3s
-      const delayMs = isHost ? 1200 : 3200;
+      // Fast next-lot transition: 650ms for host, 2000ms fallback for clients
+      const delayMs = isHost ? 650 : 2000;
       
       const timeoutId = setTimeout(() => {
         const availablePlayers = allPlayers.filter(p => !room.auctionedPlayerIds.includes(p.playerId));
@@ -286,7 +288,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       const updateTimer = () => {
         const now = Date.now();
         const diff = Math.max(0, Math.ceil((room.timerEnd! - now) / 1000));
-        setTimeLeft(diff);
+        setTimeLeft((prev) => (prev === diff ? prev : diff));
 
         // Instantly trigger auction end when timer hits 0
         if (now >= room.timerEnd! || diff === 0) {
@@ -297,7 +299,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       };
 
       updateTimer();
-      const interval = setInterval(updateTimer, 100);
+      const interval = setInterval(updateTimer, 200);
       return () => clearInterval(interval);
     }
   }, [room.timerEnd, room.hostId, user.uid, room.status, room.currentPlayerId, currentPlayer, currentBidderId, currentBid]);
@@ -520,18 +522,29 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         if (latestTimerEnd && Date.now() >= latestTimerEnd) return;
 
         // Candidate selection: Find the bot with the highest bidding motivation
-        let bestCandidate: { bot: any; nextBid: number; probability: number; delay: number } | null = null;
+        let bestCandidate: { bot: any; entityId: string; nextBid: number; probability: number; delay: number } | null = null;
+        const isOverseasPlayer = Boolean(currentPlayer.country && currentPlayer.country !== 'India');
 
         for (const bot of botPlayers) {
-          const botBidCount = botBidsCountRef.current[bot.uid] || 0;
+          const botEntityId = (isTournament && bot.teamCode) ? bot.teamCode : bot.uid;
+          const botBidCount = botBidsCountRef.current[botEntityId] || 0;
           // In multiplayer, throttle to 4 bids per round to save Firestore writes.
           // In solo mode, bots have 0 database footprint so they can bid naturally.
           if (!isSolo && botBidCount >= 4) continue;
 
-          const botPurse = roomPursesRef.current[bot.uid] || 0;
-          const botSquad = roomSquadsRef.current[bot.uid] || [];
+          const botPurse = roomPursesRef.current[botEntityId] || 0;
+          const botSquad = roomSquadsRef.current[botEntityId] || [];
+
+          // Respect Max 8 Overseas rule in tournament rooms
+          if (maxOverseas > 0 && isOverseasPlayer) {
+            const botOverseasCount = botSquad.reduce((acc: number, id: string) => {
+              const pl = playerMap.get(id);
+              return acc + (pl && pl.country && pl.country !== 'India' ? 1 : 0);
+            }, 0);
+            if (botOverseasCount >= maxOverseas) continue;
+          }
           
-          const botHash = bot.uid.split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
+          const botHash = botEntityId.split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
           const isAggressive = botHash % 3 === 0;
           const isConservative = botHash % 3 === 1;
           
@@ -542,7 +555,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           if (isAggressive) baseValuation = Math.round(baseValuation * 1.2);
           if (isConservative) baseValuation = Math.round(baseValuation * 0.85);
 
-          const playersNeeded = Math.max(1, 18 - botSquad.length);
+          const playersNeeded = Math.max(1, (minSquadSize || 18) - botSquad.length);
           const avgBudgetPerPlayer = botPurse / playersNeeded;
           if (cBid > avgBudgetPerPlayer * 1.5 && currentPlayer.auctionScore < 850) {
             baseValuation = Math.round(baseValuation * 0.7);
@@ -557,7 +570,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           const valuation = Math.max(currentPlayer.basePrice, baseValuation);
           const nextBid = getNextBidAmount(cBid, currentPlayer.basePrice);
 
-          if (botSquad.length < 25 && cBidderId !== bot.uid && cBid < valuation && nextBid <= valuation && botPurse >= nextBid) {
+          if (botSquad.length < maxSquadSize && cBidderId !== botEntityId && cBid < valuation && nextBid <= valuation && botPurse >= nextBid) {
             const valuationGap = (valuation - cBid) / valuation;
             const timeUrgency = tLeft <= 2 ? 0.95 : tLeft <= 5 ? 0.85 : 0.6;
             let bidProbability = Math.max(timeUrgency * 0.4, valuationGap * 0.8);
@@ -566,6 +579,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
             if (!bestCandidate || bidProbability > bestCandidate.probability) {
               bestCandidate = {
                 bot,
+                entityId: botEntityId,
                 nextBid,
                 probability: bidProbability,
                 delay: isSolo ? 150 + (botHash % 4) * 120 : 250 + (botHash % 5) * 180
@@ -575,28 +589,28 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         }
 
         if (bestCandidate && Math.random() < bestCandidate.probability) {
-          const { bot, nextBid, delay } = bestCandidate;
+          const { entityId, nextBid, delay } = bestCandidate;
           const timeUntilEnd = (roomTimerEndRef.current || 0) - Date.now();
           if (timeUntilEnd <= 400 || delay >= timeUntilEnd) return;
 
           const timerId = setTimeout(() => {
             const freshTimerEnd = roomTimerEndRef.current;
             if (
-              roomPursesRef.current[bot.uid] >= nextBid && 
+              (roomPursesRef.current[entityId] || 0) >= nextBid && 
               currentBidRef.current === cBid && 
               currentPlayerIdRef.current === currentPlayer.playerId &&
               !isEndingRef.current &&
               timeLeftRef.current > 0 &&
               (!freshTimerEnd || Date.now() < freshTimerEnd)
             ) {
-              botBidsCountRef.current[bot.uid] = (botBidsCountRef.current[bot.uid] || 0) + 1;
-              dbService.bidOnPlayer(room.roomId, bot.uid, nextBid, room.revealTimer, currentPlayer.basePrice)
+              botBidsCountRef.current[entityId] = (botBidsCountRef.current[entityId] || 0) + 1;
+              dbService.bidOnPlayer(room.roomId, entityId, nextBid, room.revealTimer, currentPlayer.basePrice)
                 .catch(() => {});
             }
           }, delay);
           botTimeoutsRef.current.push(timerId);
         }
-      }, isSolo ? 1100 : 1600); // 1.1s for crisp solo play; 1.6s for multiplayer to protect quota
+      }, isSolo ? 700 : 1400); // Fast 700ms solo cadence; 1.4s multiplayer to protect quota
 
       return () => {
         clearInterval(botInterval);
@@ -604,16 +618,16 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         botTimeoutsRef.current = [];
       };
     }
-  }, [room.hostId, user.uid, currentPlayer?.playerId, room.revealTimer, room.roomId, room.status, isEnding]);
+  }, [room.hostId, user.uid, currentPlayer?.playerId, room.revealTimer, room.roomId, room.status, isEnding, isTournament, maxOverseas, maxSquadSize, minSquadSize]);
 
   const timerPercentage = (timeLeft / room.revealTimer) * 100;
 
   return (
-    <div className="flex-1 p-4 md:p-12 max-w-7xl mx-auto w-full overflow-y-auto pb-32 md:pb-12 relative">
-      {/* Stadium Background Effect */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-20">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[200%] aspect-square bg-gradient-to-b from-cyan-500/20 to-transparent rounded-full blur-[120px]"></div>
-        <div className="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-green-500/10 to-transparent"></div>
+    <div className="flex-1 p-3 sm:p-4 md:p-10 max-w-7xl mx-auto w-full overflow-y-auto scroll-smooth-container pb-32 md:pb-12 relative">
+      {/* Lightweight Hardware-Accelerated Stadium Glow (Zero Gaussian Blur Jank) */}
+      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(6,182,212,0.12),transparent_58%)]"></div>
+        <div className="absolute bottom-0 left-0 w-full h-1/2 bg-gradient-to-t from-green-500/[0.06] to-transparent"></div>
       </div>
 
       {/* Non-Blocking Bid Validation Toast */}
@@ -630,47 +644,8 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         )}
       </AnimatePresence>
 
-      {/* Official Tournament Live HUD Strip */}
-      {isTournament && (
-        <div className="relative z-10 mb-5 rounded-2xl bg-gradient-to-r from-[#0e1524] via-[#101827] to-[#0e1524] border border-amber-400/25 p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {myTeamCode ? (
-              <TeamLogo code={myTeamCode} size={38} />
-            ) : (
-              <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center">
-                <Shield className="w-4 h-4 text-amber-300" />
-              </div>
-            )}
-            <div>
-              <div className="text-[10px] font-black uppercase tracking-widest text-amber-300">
-                Official IPL Mini Auction 2026
-              </div>
-              <div className="text-sm font-black text-white">
-                {myTeamCode ? `${IPL_TEAM_MAP[myTeamCode]?.name || myTeamCode} (${myTeamCode})` : 'Host Auctioneer Table'}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-4 text-xs">
-            <div className="flex items-center gap-1.5 text-slate-300 font-bold">
-              <Users className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Squad: <strong className="text-white tabular-nums">{mySquadIds.length}/{minSquadSize}–{maxSquadSize}</strong></span>
-            </div>
-            {maxOverseas > 0 && (
-              <div className="flex items-center gap-1.5 text-slate-300 font-bold">
-                <Globe className="w-3.5 h-3.5 text-purple-400" />
-                <span>Overseas: <strong className={`tabular-nums ${myOverseasCount >= maxOverseas ? 'text-red-400' : 'text-white'}`}>{myOverseasCount}/{maxOverseas}</strong></span>
-              </div>
-            )}
-            <div className="flex items-center gap-1.5 text-amber-300 font-black">
-              <Gift className="w-3.5 h-3.5" />
-              <span>#1 Score Wins {room.prizeLabel || 'Smartwatch'}</span>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 md:gap-8 h-full relative z-10">
+      {/* Same Clean Layout as Normal Auction: Player Card First! */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-8 h-full relative z-10">
         
         {/* Left Column: Player Card */}
         <div className="lg:col-span-5 flex flex-col items-center justify-center gap-6 md:gap-8">
@@ -749,18 +724,18 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         {/* Right Column: Bidding Controls & Stats */}
         <div className="lg:col-span-7 flex flex-col gap-4 md:gap-6">
           
-          {/* Current Bid Status */}
-          <div className={`bento-item glass-dark relative overflow-hidden transition-all duration-300 ${bidPulse ? 'scale-[1.02] border-cyan-400/50' : ''}`}>
-            <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/5 blur-[100px] rounded-full -mr-32 -mt-32"></div>
+          {/* Current Bid Price & Highest Bidder */}
+          <div className={`bento-item glass-dark relative overflow-hidden transition-all duration-300 ${bidPulse ? 'border-cyan-400/50' : ''}`}>
+            <div className="pointer-events-none absolute top-0 right-0 w-56 h-56 bg-[radial-gradient(circle,rgba(6,182,212,0.12),transparent_65%)] -mr-20 -mt-20"></div>
             
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-6 md:gap-8 relative z-10">
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-5 md:gap-8 relative z-10">
               <div className="flex flex-col items-center sm:items-start">
                 <div className="flex items-center gap-2 mb-2">
                   <div className="w-2 h-2 bg-red-500 rounded-full animate-pulse"></div>
-                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Live Auction</span>
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.3em]">Current Price</span>
                 </div>
                 <div className="flex items-baseline gap-2 md:gap-3">
-                  <span className="text-5xl md:text-7xl font-black font-display tracking-tighter text-white">
+                  <span className="text-5xl md:text-7xl font-black font-display tracking-tighter text-white tabular-nums">
                     ₹{currentBid || 0}
                   </span>
                   <span className="text-xl md:text-2xl font-black text-cyan-400 uppercase font-display">Lakhs</span>
@@ -768,11 +743,11 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               </div>
 
               <div className="flex flex-col items-center sm:items-end">
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.3em] mb-3">Highest Bidder</span>
+                <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.3em] mb-3">Highest Bid</span>
                 {currentBidder ? (
                   <div className="flex items-center gap-3 md:gap-4 p-3 rounded-2xl bg-white/5 border border-white/10">
                     {currentBidderTeam ? (
-                      <TeamLogo code={currentBidderTeam.code} size={38} />
+                      <TeamLogo code={currentBidderTeam.code} size={28} />
                     ) : (
                       <img src={currentBidder.photoURL} className="w-8 h-8 md:w-10 md:h-10 rounded-xl" alt="" />
                     )}
@@ -790,28 +765,40 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
             </div>
           </div>
 
-          {/* Bid Button & Stats */}
+          {/* Total Purse, Squad (Min 18 · Max 25) & Expandable Teams */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6">
-            <div className="bento-item glass-dark flex flex-col justify-between p-6">
-                  <div className="flex items-center justify-between mb-6 md:mb-8">
-                    <div className="flex flex-col">
-                      <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">
-                        {isTournament && myTeamCode ? `${myTeamCode} Purse` : 'Your Purse'}
-                      </span>
-                      <div className="flex items-center gap-2 text-xl md:text-2xl font-black font-mono text-green-400 tabular-nums">
-                        <Wallet className="w-4 h-4 md:w-5 md:h-5" />
-                        ₹{(myPurse / 100).toFixed(2)} Cr
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end">
-                      <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">
-                        {maxOverseas > 0 ? `Squad · OS ${myOverseasCount}/${maxOverseas}` : 'Squad'}
-                      </span>
-                      <div className={`text-lg md:text-xl font-black font-mono tabular-nums ${mySquadIds.length < (minSquadSize || 11) ? 'text-orange-400' : 'text-cyan-400'}`}>
-                        {mySquadIds.length}/{maxSquadSize}
-                      </div>
-                    </div>
+            <div className="bento-item glass-dark flex flex-col justify-between p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-3 mb-5 md:mb-7">
+                <div className="flex flex-col">
+                  <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1 flex items-center gap-1.5">
+                    {isTournament && myTeamCode ? (
+                      <>
+                        <TeamLogo code={myTeamCode} size={16} />
+                        <span>{myTeamCode} Purse</span>
+                      </>
+                    ) : (
+                      <span>Total Purse</span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-2 text-xl md:text-2xl font-black font-mono text-green-400 tabular-nums">
+                    <Wallet className="w-4 h-4 md:w-5 md:h-5" />
+                    ₹{(myPurse / 100).toFixed(2)} Cr
                   </div>
+                </div>
+                <div className="flex flex-col items-end">
+                  <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">
+                    Squad {minSquadSize > 0 ? `(Min ${minSquadSize} · Max ${maxSquadSize})` : ''}
+                  </span>
+                  <div className={`text-lg md:text-xl font-black font-mono tabular-nums ${mySquadIds.length < (minSquadSize || 11) ? 'text-orange-400' : 'text-cyan-400'}`}>
+                    {mySquadIds.length}/{maxSquadSize}
+                  </div>
+                  {maxOverseas > 0 && (
+                    <span className={`text-[10px] font-bold tabular-nums mt-0.5 ${myOverseasCount >= maxOverseas ? 'text-red-400' : 'text-slate-400'}`}>
+                      Overseas: {myOverseasCount}/{maxOverseas}
+                    </span>
+                  )}
+                </div>
+              </div>
               
               {/* Desktop Bid Button */}
               <div className="relative w-full">
@@ -824,44 +811,66 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                   <Plus className="w-6 h-6 md:w-8 md:h-8" />
                   {bidButtonLabel}
                 </button>
-
               </div>
             </div>
 
-            <div className="bento-item glass-dark p-6">
-              <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-4 flex items-center gap-2">
-                <Users className="w-4 h-4" />
-                {isTournament ? `Active Franchises (${tournamentTeamsList.length})` : 'Live Participants'}
-              </h3>
-              <div className="space-y-2 max-h-[120px] overflow-y-auto pr-2 custom-scrollbar">
-                {isTournament ? (
-                  tournamentTeamsList.map((team) => (
-                    <div
-                      key={team.code}
-                      className={`flex items-center justify-between p-2 rounded-xl border ${
-                        team.code === myTeamCode
-                          ? 'bg-cyan-500/10 border-cyan-400/30'
-                          : 'bg-white/5 border-white/5'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <TeamLogo code={team.code} size={24} />
-                        <div className="flex flex-col min-w-0">
-                          <span className="text-[10px] font-black uppercase tracking-tight truncate">
-                            {team.shortName} · {team.squadIds.length}/{maxSquadSize}
-                          </span>
-                          <span className="text-[8px] font-bold text-slate-400 truncate">
-                            OS {team.overseasCount}/{maxOverseas}
-                          </span>
+            {/* Teams Card: Small Logos, Top 10 Teams Shown by Default (Sorted by Remaining Purse) */}
+            <div className="bento-item glass-dark p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-cyan-400" />
+                  {isTournament ? `Top ${Math.min(10, tournamentTeamsList.length)} Teams` : 'Live Participants'}
+                </h3>
+                {isTournament && tournamentTeamsList.length > 3 && (
+                  <button
+                    type="button"
+                    onClick={() => setExpandAllTeams((v) => !v)}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-bold text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    <span>{expandAllTeams ? 'Compact (Top 3)' : `Show Top 10`}</span>
+                    {expandAllTeams ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                )}
+              </div>
+
+              {isTournament ? (
+                <div className={`space-y-1.5 ${expandAllTeams ? 'max-h-[260px] overflow-y-auto pr-1 custom-scrollbar' : ''}`}>
+                  {(expandAllTeams ? tournamentTeamsList.slice(0, 10) : tournamentTeamsList.slice(0, 3)).map((team) => {
+                    const isMine = team.code === myTeamCode;
+                    const isLeading = currentBidderId === team.code;
+                    return (
+                      <div
+                        key={team.code}
+                        className={`flex items-center justify-between px-2 py-1.5 rounded-xl border ${
+                          isLeading
+                            ? 'bg-amber-400/10 border-amber-400/40'
+                            : isMine
+                              ? 'bg-cyan-500/10 border-cyan-400/30'
+                              : 'bg-white/5 border-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <TeamLogo code={team.code} size={20} />
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[10px] font-black uppercase tracking-tight text-white truncate">
+                              {team.code} {isMine ? '(You)' : `· ${team.shortName}`}
+                            </span>
+                            <span className="text-[9px] font-bold text-slate-400 tabular-nums">
+                              Squad {team.squadIds.length}/{maxSquadSize}
+                              {maxOverseas > 0 ? ` · OS ${team.overseasCount}/${maxOverseas}` : ''}
+                            </span>
+                          </div>
                         </div>
+                        <span className="text-[10px] font-black font-mono text-emerald-400 tabular-nums shrink-0">
+                          ₹{(team.purse / 100).toFixed(2)} Cr
+                        </span>
                       </div>
-                      <span className="text-[9px] font-black font-mono text-emerald-400 tabular-nums">
-                        ₹{(team.purse / 100).toFixed(1)} Cr
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  visiblePlayers.map(p => (
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[160px] overflow-y-auto pr-2 custom-scrollbar">
+                  {visiblePlayers.slice(0, 10).map(p => (
                     <div key={p.uid} className="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5">
                       <div className="flex items-center gap-2">
                         <img src={p.photoURL} className="w-6 h-6 rounded-lg" alt="" />
@@ -871,32 +880,36 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                         ₹{((room.purses[p.uid] || 0) / 100).toFixed(1)} Cr
                       </span>
                     </div>
-                  ))
-                )}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Quick Stats / Info */}
-          <div className="bento-item glass-dark bg-gradient-to-br from-cyan-500/5 to-purple-500/5 flex items-center justify-around py-6 md:py-8">
-            <div className="flex flex-col items-center gap-1">
+          {/* Quick Stats / Info: Sold, Remaining in Auction, Base, Inc */}
+          <div className="bento-item glass-dark bg-gradient-to-br from-cyan-500/5 to-purple-500/5 grid grid-cols-4 items-center text-center py-4 md:py-6 divide-x divide-white/10">
+            <div className="flex flex-col items-center gap-0.5 px-1">
               <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">Sold</span>
-              <span className="text-xl md:text-2xl font-black font-display">{room.auctionedPlayerIds.length}</span>
+              <span className="text-lg md:text-2xl font-black font-display tabular-nums">{room.auctionedPlayerIds.length}</span>
             </div>
-            <div className="h-6 w-px bg-white/10"></div>
-            <div className="flex flex-col items-center gap-1">
+            <div className="flex flex-col items-center gap-0.5 px-1">
+              <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">Remaining</span>
+              <span className="text-lg md:text-2xl font-black font-display text-emerald-400 tabular-nums">
+                {Math.max(0, allPlayers.length - room.auctionedPlayerIds.length)}
+              </span>
+            </div>
+            <div className="flex flex-col items-center gap-0.5 px-1">
               <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">Base</span>
-              <span className="text-xl md:text-2xl font-black font-display text-cyan-400">₹{Math.max(50, currentPlayer?.basePrice || 50)}L</span>
+              <span className="text-lg md:text-2xl font-black font-display text-cyan-400 tabular-nums">₹{Math.max(50, currentPlayer?.basePrice || 50)}L</span>
             </div>
-            <div className="h-6 w-px bg-white/10"></div>
-            <div className="flex flex-col items-center gap-1">
+            <div className="flex flex-col items-center gap-0.5 px-1">
               <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">Inc</span>
-              <span className="text-xl md:text-2xl font-black font-display text-purple-400">₹{currentBid < 200 ? '10' : '25'}L</span>
+              <span className="text-lg md:text-2xl font-black font-display text-purple-400 tabular-nums">₹{currentBid < 200 ? '10' : '25'}L</span>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-row justify-center items-center gap-3 mt-2">
+          <div className="grid grid-cols-2 sm:flex sm:flex-row justify-center items-center gap-3 mt-1">
             <button 
               onClick={() => setShowSquads(true)}
               className="w-full sm:w-auto px-4 py-3 rounded-xl glass text-cyan-400 hover:text-white hover:bg-cyan-500/10 text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2"
@@ -918,6 +931,19 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               Terminate ({room.terminateVotes?.length || 0}/{humanPlayers.length})
             </button>
           </div>
+
+          {/* Subtle Tournament Info Footer (Below All Controls) */}
+          {isTournament && (
+            <div className="rounded-xl bg-white/[0.03] border border-white/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span className="font-semibold text-slate-300 truncate">
+                {room.title || 'IPL Auction Tournament'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-bold">
+                <Gift className="w-3.5 h-3.5" />
+                <span>#1 Highest Score Wins {room.prizeLabel || 'Smartwatch'}</span>
+              </span>
+            </div>
+          )}
 
         </div>
       </div>
@@ -978,7 +1004,18 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {squadPlayers.map(player => (
                               <div key={player.playerId} className="flex items-center gap-3 p-2 rounded-xl bg-white/5 border border-white/5">
-                                <img src={player.photoUrl} className="w-10 h-10 rounded-lg object-cover" alt="" />
+                                <img
+                                  src={player.photoUrl}
+                                  onError={(e) => {
+                                    const fallback = getPlayerFallbackAvatar(player.name);
+                                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                                  }}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-10 h-10 rounded-lg object-cover object-top bg-slate-900"
+                                  alt={player.name}
+                                  referrerPolicy="no-referrer"
+                                />
                                 <div className="flex flex-col min-w-0">
                                   <span className="text-[11px] font-black uppercase tracking-tight truncate">{player.name}</span>
                                   <span className="text-[9px] font-bold text-slate-500 uppercase">
@@ -1021,7 +1058,18 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {squadPlayers.map(player => (
                               <div key={player.playerId} className="flex items-center gap-3 p-2 rounded-xl bg-white/5 border border-white/5">
-                                <img src={player.photoUrl} className="w-10 h-10 rounded-lg object-cover" alt="" />
+                                <img
+                                  src={player.photoUrl}
+                                  onError={(e) => {
+                                    const fallback = getPlayerFallbackAvatar(player.name);
+                                    if (e.currentTarget.src !== fallback) e.currentTarget.src = fallback;
+                                  }}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-10 h-10 rounded-lg object-cover object-top bg-slate-900"
+                                  alt={player.name}
+                                  referrerPolicy="no-referrer"
+                                />
                                 <div className="flex flex-col min-w-0">
                                   <span className="text-[11px] font-black uppercase tracking-tight truncate">{player.name}</span>
                                   <span className="text-[9px] font-bold text-slate-500 uppercase">{player.role}</span>

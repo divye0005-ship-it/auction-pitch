@@ -145,3 +145,10 @@ export const MINI_AUCTION_CONFIG = {
   adminEmail: 'divye0005@gmail.com',
   liveRoomCode: 'MINI26',
 } as const;
+
+export const ADMIN_EMAILS = ['divye0005@gmail.com', 'divye64@gmail.com'] as const;
+
+export function isAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return (ADMIN_EMAILS as readonly string[]).includes(email.toLowerCase().trim());
+}

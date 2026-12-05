@@ -11,14 +11,16 @@ import {
   CheckCircle2,
   QrCode,
   Smartphone,
+  Gift,
 } from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
 import { IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
-import { eventService } from '../services/eventService';
+import { eventService, formatEventStartLabel } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 
 interface MiniAuctionCheckoutModalProps {
   isOpen: boolean;
+  eventDoc: TournamentEventDoc | null;
   teamCode: IplTeamCode | null;
   slotNumber: 1 | 2;
   user: UserProfile | null;
@@ -29,6 +31,7 @@ interface MiniAuctionCheckoutModalProps {
 
 const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
   isOpen,
+  eventDoc,
   teamCode,
   slotNumber,
   user,
@@ -45,7 +48,6 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const leftForPaymentAtRef = useRef<number | null>(null);
 
-  // Reset modal state whenever opened for a team
   useEffect(() => {
     if (isOpen) {
       setStep('pay');
@@ -56,9 +58,8 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
       setSubmitting(false);
       leftForPaymentAtRef.current = null;
     }
-  }, [isOpen, teamCode, slotNumber]);
+  }, [isOpen, teamCode, slotNumber, eventDoc?.eventId]);
 
-  // Detect when user switches to GPay/PhonePe/Paytm and returns to the browser
   useEffect(() => {
     if (!isOpen || step !== 'confirm') return;
     const handleVisibility = () => {
@@ -75,9 +76,13 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [isOpen, step]);
 
-  if (!isOpen || !teamCode) return null;
+  if (!isOpen || !teamCode || !eventDoc) return null;
 
   const team = IPL_TEAM_MAP[teamCode];
+  const isFreeEvent = eventDoc.dealPrice === 0;
+  const dealPrice = eventDoc.dealPrice ?? MINI_AUCTION_CONFIG.dealPrice;
+  const originalPrice = eventDoc.originalPrice ?? (isFreeEvent ? 0 : MINI_AUCTION_CONFIG.originalPrice);
+  const dateLabel = formatEventStartLabel(eventDoc.startTimeIso);
 
   const isAndroid =
     typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
@@ -87,9 +92,9 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
   const upiQuery = [
     `pa=${encodeURIComponent(MINI_AUCTION_CONFIG.upiId)}`,
     `pn=${encodeURIComponent(MINI_AUCTION_CONFIG.upiPayeeName)}`,
-    `am=${MINI_AUCTION_CONFIG.dealPrice}.00`,
+    `am=${dealPrice}.00`,
     `cu=INR`,
-    `tn=${encodeURIComponent(`IPL Mini Auction ${teamCode} Seat ${slotNumber}`)}`,
+    `tn=${encodeURIComponent(`${eventDoc.title} ${teamCode} Seat ${slotNumber}`)}`,
   ].join('&');
 
   const upiLinks = {
@@ -117,7 +122,6 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
     }
   };
 
-  // Let the native <a href="upi://..."> navigate to the UPI app FIRST, then advance to confirm step
   const handleUpiLinkClick = () => {
     setErrorMsg(null);
     leftForPaymentAtRef.current = Date.now();
@@ -126,7 +130,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
     }, 600);
   };
 
-  const handleConfirmPayment = async () => {
+  const handleConfirmPass = async () => {
     if (!user) {
       onRequireLogin();
       return;
@@ -134,7 +138,12 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
     setErrorMsg(null);
     setSubmitting(true);
     try {
-      const { event, ticket } = await eventService.claimTeamTicket(teamCode, user, utr);
+      const { event, ticket } = await eventService.claimTeamTicket(
+        teamCode,
+        user,
+        isFreeEvent ? 'FREE_ENTRY' : utr,
+        eventDoc.eventId
+      );
       setUtr('');
       onBooked(event, ticket);
     } catch (err: any) {
@@ -162,15 +171,17 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
           <div className="flex items-center gap-3.5 min-w-0">
             <TeamLogo code={teamCode} size="md" />
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold text-amber-400 tracking-wide">
-                {MINI_AUCTION_CONFIG.title} · {MINI_AUCTION_CONFIG.displayDateLabel}
+              <p className="text-[11px] font-semibold text-amber-400 tracking-wide truncate">
+                {eventDoc.title} · {dateLabel}
               </p>
               <h2 className="text-lg sm:text-xl font-extrabold text-white truncate font-display">
                 {team.name}
               </h2>
               <p className="text-xs text-slate-300">
                 {slotNumber === 1 ? 'Lead Franchise Owner (Seat 1)' : 'Co-Owner Partner (Seat 2)'} ·{' '}
-                <span className="text-rose-400 font-bold">Only 1 Slot Left</span>
+                <span className={isFreeEvent ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                  {isFreeEvent ? 'Free Open Seat' : 'Only 1 Slot Left'}
+                </span>
               </p>
             </div>
           </div>
@@ -185,36 +196,87 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
         </div>
 
         <div className="p-6 space-y-5 max-h-[82vh] overflow-y-auto">
-          {/* Deal Price + Smartwatch Prize Strip */}
+          {/* Deal Price + Prize Strip */}
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-white/[0.04] border border-white/10">
             <div>
-              <span className="block text-[11px] font-bold text-amber-400 uppercase tracking-wider">
-                Limited-Time Deal
+              <span
+                className={`block text-[11px] font-bold uppercase tracking-wider ${
+                  isFreeEvent ? 'text-emerald-400' : 'text-amber-400'
+                }`}
+              >
+                {isFreeEvent ? 'Free Official Event' : 'Limited-Time Deal'}
               </span>
               <div className="flex items-baseline gap-2.5 mt-0.5 tabular-nums">
-                <span className="text-sm font-bold text-slate-500 line-through">
-                  ₹{MINI_AUCTION_CONFIG.originalPrice}
-                </span>
+                {!isFreeEvent && originalPrice > dealPrice && (
+                  <span className="text-sm font-bold text-slate-500 line-through">
+                    ₹{originalPrice}
+                  </span>
+                )}
                 <span className="text-3xl font-extrabold text-white font-display">
-                  ₹{MINI_AUCTION_CONFIG.dealPrice}
+                  {isFreeEvent ? 'FREE' : `₹${dealPrice}`}
                 </span>
-                <span className="text-xs font-semibold text-emerald-400">Save 82%</span>
+                {isFreeEvent ? (
+                  <span className="text-xs font-semibold text-emerald-400">₹0 Entry</span>
+                ) : (
+                  <span className="text-xs font-semibold text-emerald-400">Save 82%</span>
+                )}
               </div>
             </div>
             <div className="text-right">
               <div className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
                 <Watch className="w-4 h-4 text-amber-400" />
-                <span>Winning Team Wins Smartwatch</span>
+                <span>Prize: {eventDoc.prizeLabel}</span>
               </div>
               <p className="text-[11px] text-slate-400 mt-0.5 tabular-nums">
-                ₹125 Cr Purse · 18–25 Players · Max 8 Overseas
+                ₹{eventDoc.purseCrore} Cr Purse · {eventDoc.minSquadSize}–{eventDoc.maxSquadSize} Players · Max {eventDoc.maxOverseas} OS
               </p>
             </div>
           </div>
 
-          {step === 'pay' ? (
+          {isFreeEvent ? (
+            /* FREE (₹0) INSTANT 1-CLICK CLAIM FLOW */
             <div className="space-y-4">
-              {/* Primary Native Anchor Auto-Fill UPI Payment Link */}
+              <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/30 flex items-start gap-3 text-xs text-emerald-100">
+                <Gift className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-bold text-white text-sm">
+                    Free Entry — Instant Franchise Allotment
+                  </p>
+                  <p className="text-slate-300 leading-relaxed">
+                    No payment needed! Confirm below to immediately lock <strong className="text-white">{team.name}</strong> (Seat #{slotNumber}) for{' '}
+                    <strong className="text-emerald-300">{eventDoc.title}</strong>.
+                  </p>
+                </div>
+              </div>
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleConfirmPass}
+                disabled={submitting}
+                className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 disabled:opacity-60 text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {!user
+                    ? `Sign In to Claim Free ${teamCode} Pass`
+                    : submitting
+                      ? `Locking ${teamCode} Pass...`
+                      : eventDoc.status === 'live'
+                        ? `Claim Free ${teamCode} Pass & Join Live`
+                        : `Claim Free ${teamCode} Pass (₹0)`}
+                </span>
+              </button>
+            </div>
+          ) : step === 'pay' ? (
+            /* ₹9 PAID UPI FLOW — STEP 1 */
+            <div className="space-y-4">
               {user ? (
                 <a
                   href={upiLinks.any}
@@ -224,7 +286,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                   className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 active:scale-[0.99] text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg shadow-amber-500/20 no-underline"
                 >
                   <Smartphone className="w-5 h-5" />
-                  <span>Pay ₹{MINI_AUCTION_CONFIG.dealPrice} Now (Opens UPI App)</span>
+                  <span>Pay ₹{dealPrice} Now (Opens UPI App)</span>
                   <ExternalLink className="w-4 h-4" />
                 </a>
               ) : (
@@ -234,11 +296,10 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                   className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-105 active:scale-[0.99] text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
                 >
                   <Smartphone className="w-5 h-5" />
-                  <span>Sign In to Pay ₹{MINI_AUCTION_CONFIG.dealPrice}</span>
+                  <span>Sign In to Pay ₹{dealPrice}</span>
                 </button>
               )}
 
-              {/* Direct Native App Launchers with ₹9 Auto-Filled */}
               {user && (
                 <div className="grid grid-cols-3 gap-2">
                   <a
@@ -248,7 +309,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                     onClick={handleUpiLinkClick}
                     className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
                   >
-                    Google Pay · ₹9
+                    Google Pay · ₹{dealPrice}
                   </a>
                   <a
                     href={upiLinks.phonepe}
@@ -257,7 +318,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                     onClick={handleUpiLinkClick}
                     className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
                   >
-                    PhonePe · ₹9
+                    PhonePe · ₹{dealPrice}
                   </a>
                   <a
                     href={upiLinks.paytm}
@@ -266,12 +327,11 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                     onClick={handleUpiLinkClick}
                     className="py-2.5 px-2 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 text-xs font-bold text-white text-center transition-colors cursor-pointer no-underline"
                   >
-                    Paytm · ₹9
+                    Paytm · ₹{dealPrice}
                   </a>
                 </div>
               )}
 
-              {/* Desktop / Scan QR Section */}
               <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
@@ -298,7 +358,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                     </div>
                     <div className="flex-1 w-full space-y-2.5 text-center sm:text-left">
                       <p className="text-xs text-slate-300 leading-relaxed">
-                        Scan with any UPI app and pay <strong className="text-amber-300">₹{MINI_AUCTION_CONFIG.dealPrice}</strong> to{' '}
+                        Scan with any UPI app and pay <strong className="text-amber-300">₹{dealPrice}</strong> to{' '}
                         <strong className="text-white">{MINI_AUCTION_CONFIG.upiPayeeName}</strong>.
                       </p>
                       <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/50 border border-white/10">
@@ -334,7 +394,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                         }}
                         className="w-full py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition-colors cursor-pointer"
                       >
-                        Already Scanned &amp; Paid ₹9? Continue →
+                        Already Scanned &amp; Paid ₹{dealPrice}? Continue →
                       </button>
                     </div>
                   </div>
@@ -344,13 +404,13 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
               <p className="text-[11px] text-slate-400 flex items-start gap-1.5 leading-relaxed">
                 <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
                 <span>
-                  On mobile phones, tapping Pay opens your UPI app directly with ₹9 pre-filled to <strong className="text-slate-200">{MINI_AUCTION_CONFIG.upiId}</strong>. On PC/laptop, scan the QR code above.
+                  On mobile phones, tapping Pay opens your UPI app directly with ₹{dealPrice} pre-filled to <strong className="text-slate-200">{MINI_AUCTION_CONFIG.upiId}</strong>. On PC/laptop, scan the QR code above.
                 </span>
               </p>
             </div>
           ) : (
+            /* ₹9 PAID UPI FLOW — STEP 2 */
             <div className="space-y-4">
-              {/* Step 2: Payment App Opened Confirmation */}
               <div
                 className={`p-4 rounded-2xl border flex items-start gap-3 text-xs ${
                   returnedFromApp
@@ -367,17 +427,16 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                   <p className="font-bold text-white text-sm">
                     {returnedFromApp
                       ? 'Welcome back! Ready to unlock your pass?'
-                      : `Complete ₹${MINI_AUCTION_CONFIG.dealPrice} in your UPI App`}
+                      : `Complete ₹${dealPrice} in your UPI App`}
                   </p>
                   <p className="text-slate-300 leading-relaxed">
-                    Pay <strong className="text-amber-300">₹{MINI_AUCTION_CONFIG.dealPrice}</strong> to{' '}
+                    Pay <strong className="text-amber-300">₹{dealPrice}</strong> to{' '}
                     <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>. Once paid, tap confirm below to lock your{' '}
                     <strong className="text-white">{teamCode}</strong> seat immediately.
                   </p>
                 </div>
               </div>
 
-              {/* Quick Re-Open UPI App Native Links + Copy UPI */}
               <div className="flex flex-wrap items-center gap-2">
                 <a
                   href={upiLinks.any}
@@ -386,7 +445,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                   className="flex-1 py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white inline-flex items-center justify-center gap-1.5 cursor-pointer no-underline"
                 >
                   <ExternalLink className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Open UPI App (₹9)</span>
+                  <span>Open UPI App (₹{dealPrice})</span>
                 </a>
                 <button
                   type="button"
@@ -398,7 +457,6 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                 </button>
               </div>
 
-              {/* Optional UTR / Sender Name */}
               <div>
                 <label
                   htmlFor="mini-auction-utr"
@@ -426,7 +484,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
 
               <button
                 type="button"
-                onClick={handleConfirmPayment}
+                onClick={handleConfirmPass}
                 disabled={submitting}
                 className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 disabled:opacity-60 text-black font-extrabold text-sm tracking-wide flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
               >
@@ -434,7 +492,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                 <span>
                   {submitting
                     ? `Confirming ${teamCode} Pass...`
-                    : `I Have Paid ₹${MINI_AUCTION_CONFIG.dealPrice} — Confirm ${teamCode} Pass`}
+                    : `I Have Paid ₹${dealPrice} — Confirm ${teamCode} Pass`}
                 </span>
               </button>
 

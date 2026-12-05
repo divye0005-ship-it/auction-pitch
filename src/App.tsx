@@ -14,6 +14,7 @@ import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
+import { isAdminEmail } from './data/iplTeams';
 import {
   isChunkLoadError,
   lazyWithRetry,
@@ -494,7 +495,7 @@ export default function App() {
     }
   };
 
-  const isAdmin = (user?.email === 'divye0005@gmail.com') || (auth.currentUser?.email === 'divye0005@gmail.com');
+  const isAdmin = isAdminEmail(user?.email) || isAdminEmail(auth.currentUser?.email);
 
   const handleDeleteRoom = async (roomId: string) => {
     if (!isAdmin) return;
@@ -849,10 +850,9 @@ export default function App() {
   return (
     <div className={`min-h-screen ${isDarkMode ? 'bg-[#050505] text-white' : 'bg-slate-50 text-slate-900'} transition-colors duration-500`}>
       {!user ? (
-        <div className="min-h-screen flex flex-col items-center p-6 relative overflow-x-hidden">
-          {/* Background Gradients */}
-          <div className="absolute top-[-10%] left-[-10%] w-[50%] h-[50%] bg-cyan-500/10 blur-[120px] rounded-full"></div>
-          <div className="absolute bottom-[-10%] right-[-10%] w-[50%] h-[50%] bg-purple-500/10 blur-[120px] rounded-full"></div>
+        <div className="min-h-[100dvh] flex flex-col items-center p-4 sm:p-6 relative overflow-x-clip">
+          {/* Lightweight Hardware-Accelerated Background Glow (Zero Blur Jank) */}
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_10%,rgba(6,182,212,0.12),transparent_42%),radial-gradient(circle_at_85%_88%,rgba(168,85,247,0.12),transparent_42%)]"></div>
 
           <motion.div
             initial={{ y: 20, opacity: 0 }}
@@ -1168,7 +1168,7 @@ export default function App() {
           </motion.div>
         </div>
       ) : !room ? (
-        <div className="min-h-screen flex flex-col p-8 max-w-5xl mx-auto">
+        <div className="min-h-[100dvh] flex flex-col p-4 sm:p-8 max-w-5xl mx-auto">
           {/* Header (Desktop Only) */}
           <div className="hidden md:flex items-center justify-between mt-12 mb-20">
             <div className="flex items-center gap-5">
@@ -1232,9 +1232,22 @@ export default function App() {
           </div>
 
           {/* Mobile Header */}
-          <div className="md:hidden flex items-center justify-between mt-6 mb-12">
+          <div className="md:hidden flex items-center justify-between mt-3 mb-7">
             <h1 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter font-display text-cyan-400">Auction Pitch</h1>
             <div className="flex items-center gap-2 sm:gap-3">
+              {isAdmin && (
+                <button
+                  onClick={() => setCurrentView('review')}
+                  className={`p-3 rounded-xl border flex items-center gap-1 text-xs font-black ${
+                    currentView === 'review'
+                      ? 'bg-emerald-400 text-black border-emerald-400'
+                      : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                  }`}
+                  title="Admin Console"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </button>
+              )}
               <button 
                 onClick={() => {
                   setSelectedTipAmount(50);
@@ -1279,7 +1292,7 @@ export default function App() {
             ) : currentView === 'profile' ? (
               <div className="flex-1 flex flex-col items-center justify-center py-12">
                 <div className="w-full max-w-2xl bento-item glass-dark relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/5 blur-[100px] rounded-full -mr-32 -mt-32"></div>
+                  <div className="pointer-events-none absolute top-0 right-0 w-64 h-64 bg-[radial-gradient(circle,rgba(168,85,247,0.12),transparent_65%)] -mr-24 -mt-24"></div>
                   
                   <button 
                     onClick={() => setCurrentView('play')}
@@ -1671,7 +1684,7 @@ export default function App() {
 
                 {/* Create Room Card */}
                 <div className="md:col-span-12 bento-item glass-dark relative overflow-hidden group">
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-cyan-500/5 blur-[80px] rounded-full -mr-32 -mt-32 group-hover:bg-cyan-500/10 transition-all duration-700"></div>
+                  <div className="pointer-events-none absolute top-0 right-0 w-64 h-64 bg-[radial-gradient(circle,rgba(6,182,212,0.12),transparent_65%)] -mr-24 -mt-24"></div>
                   
                   <div className="flex items-center justify-between mb-10">
                     <h2 className="text-4xl font-black uppercase tracking-tighter font-display">Create Room</h2>
@@ -1973,8 +1986,8 @@ export default function App() {
             )}
           </div>
 
-          {/* Bottom Navigation Bar */}
-          <div className="fixed bottom-0 left-0 right-0 bg-[#050505]/80 backdrop-blur-xl border-t border-white/10 px-6 py-4 z-50">
+          {/* Bottom Navigation Bar — Solid high-opacity mobile surface for zero scroll lag */}
+          <div className="fixed bottom-0 left-0 right-0 bg-[#070a10]/96 md:backdrop-blur-md border-t border-white/10 px-4 sm:px-6 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] z-50">
             <div className="max-w-md mx-auto flex items-center justify-between">
               <button 
                 onClick={() => setCurrentView('play')}
@@ -2149,7 +2162,7 @@ export default function App() {
           </div>
         </div>
       ) : (
-        <div className="h-screen flex flex-col">
+        <div className="h-[100dvh] flex flex-col overflow-hidden">
           {room.status === 'waiting' ? (
             <RoomLobby 
               room={room} 

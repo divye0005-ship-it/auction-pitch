@@ -13,13 +13,35 @@
   --neon-yellow: #f3ff00;
 }
 
+html {
+  background-color: #050505;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior-y: none;
+}
+
 body {
   font-family: var(--font-body);
   background-color: #050505;
   color: white;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overscroll-behavior-y: none;
+  -webkit-overflow-scrolling: touch;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+.scroll-smooth-container {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 .font-display {
@@ -43,31 +65,48 @@ body {
   transform: rotateY(180deg);
 }
 
-/* Glassmorphism */
+/* Mobile-optimized Glassmorphism (avoids heavy GPU blur repaints on touch scroll) */
 .glass {
-  background: rgba(255, 255, 255, 0.03);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(15, 20, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .glass-dark {
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(10, 14, 22, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+@media (min-width: 769px) {
+  .glass {
+    background: rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(8px);
+  }
+
+  .glass-dark {
+    background: rgba(8, 11, 18, 0.82);
+    backdrop-filter: blur(10px);
+  }
 }
 
 /* Neon Glows */
 .glow-cyan {
-  box-shadow: 0 0 20px rgba(0, 242, 255, 0.2);
+  box-shadow: 0 0 18px rgba(0, 242, 255, 0.18);
 }
 
 .glow-purple {
-  box-shadow: 0 0 20px rgba(188, 19, 254, 0.2);
+  box-shadow: 0 0 18px rgba(188, 19, 254, 0.18);
 }
 
-/* Bento Grid Item */
+/* Bento Grid Item — no scale-on-touch jank during mobile scrolling */
 .bento-item {
-  @apply rounded-[2rem] p-6 transition-all duration-500 hover:scale-[1.02];
+  @apply rounded-[1.5rem] sm:rounded-[2rem] p-4 sm:p-6;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .bento-item:hover {
+    transform: translateY(-2px);
+  }
 }
 
 /* Custom Scrollbar */
@@ -80,12 +119,17 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 10px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.custom-scrollbar {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .custom-scrollbar::-webkit-scrollbar {
@@ -95,18 +139,19 @@ body {
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 10px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 @keyframes float {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
+  50% { transform: translateY(-8px); }
 }
 
 .animate-float {
   animation: float 3s ease-in-out infinite;
+  will-change: transform;
 }
