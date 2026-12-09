@@ -4,17 +4,19 @@ import { db, auth, googleProvider, signInWithPopup, signOut, onAuthStateChanged,
 import { collection, query, where, getDocs, onSnapshot, limit } from 'firebase/firestore';
 import { dbService } from './services/dbService';
 import { IPL_PLAYERS } from './services/playerData';
-import { UserProfile, Room, Player } from './types';
+import { UserProfile, Room, Player, IplTeamCode, BuyAchievement } from './types';
 import RoomLobby from './components/RoomLobby';
 import AuctionGameplay from './components/AuctionGameplay';
 import ChatPanel from './components/ChatPanel';
 import CookieConsentBanner from './components/CookieConsentBanner';
+import BuyAchievementsSection from './components/BuyAchievementsSection';
+import TeamLogo from './components/TeamLogo';
 import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers, Cookie } from 'lucide-react';
 import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
-import { isAdminEmail } from './data/iplTeams';
+import { IPL_TEAMS, isAdminEmail } from './data/iplTeams';
 import { eventService, getEventStartTimeMs, getUserTicketInEvent } from './services/eventService';
 import {
   isChunkLoadError,
@@ -278,6 +280,41 @@ export default function App() {
   const [createOptions, setCreateOptions] = useState({ players: 5, timer: 15, isPublic: true, includeBots: false });
   const [publicRooms, setPublicRooms] = useState<Room[]>([]);
   const [currentView, setCurrentView] = useState<'play' | 'rooms' | 'leaderboard' | 'profile' | 'review'>('play');
+  const [selectedFreeHomeTeam, setSelectedFreeHomeTeam] = useState<IplTeamCode>('RCB');
+
+  // Keep Best Buy & Most Expensive Buy achievements live-synced in user state right after any win
+  useEffect(() => {
+    const handleAchievementUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<{
+        uid?: string;
+        bestBuy?: BuyAchievement;
+        mostExpensiveBuy?: BuyAchievement;
+      }>).detail;
+      if (!detail?.uid) return;
+      setUser((prev) => {
+        if (!prev || prev.uid !== detail.uid) return prev;
+        return {
+          ...prev,
+          ...(detail.bestBuy ? { bestBuy: detail.bestBuy } : {}),
+          ...(detail.mostExpensiveBuy ? { mostExpensiveBuy: detail.mostExpensiveBuy } : {}),
+        };
+      });
+    };
+    window.addEventListener('auctionpitch:profile-achievements-updated', handleAchievementUpdate);
+    return () =>
+      window.removeEventListener('auctionpitch:profile-achievements-updated', handleAchievementUpdate);
+  }, []);
+
+  const handleStartFreeTeamGame = (teamCode: IplTeamCode, mode: 'mini' | 'mega' = 'mini') => {
+    if (!user) return;
+    if (user.role === 'guest' && guestGamePlayed) {
+      showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
+      return;
+    }
+    const freeRoom = eventService.launchSoloBotTournamentTest(user, mode, teamCode);
+    setRoom(freeRoom);
+    showToast(`Started Free IPL ${mode === 'mega' ? 'Mega' : 'Mini'} Auction as ${teamCode}!`);
+  };
 
   // Background on-time auto-start watcher: even if a ticket holder is on Play/Leaderboard/Profile,
   // automatically starts their scheduled auction right on time and enters the live room.
@@ -1532,6 +1569,14 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* Best Buy & Most Expensive Buy Achievements in Profile */}
+                    <div className="w-full mt-6">
+                      <BuyAchievementsSection
+                        bestBuy={user.bestBuy}
+                        mostExpensiveBuy={user.mostExpensiveBuy}
+                      />
+                    </div>
+
                     {/* Supporter Badge & Donate Card */}
                     <div className="w-full mt-6 p-6 rounded-3xl bg-gradient-to-r from-amber-500/10 via-yellow-500/10 to-orange-500/10 border border-yellow-500/30 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
                       <div className="flex items-center gap-4">
@@ -1592,7 +1637,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Pinned #1 (IPL Mini Auction 2026) & Pinned #2 (IPL Mega Auction) Highlighted Room Cards */}
+                {/* Pinned Official & Scheduled IPL Auction Room Cards */}
                 <Suspense fallback={null}>
                   <PinnedTournamentEvents
                     user={user}
@@ -1601,6 +1646,7 @@ export default function App() {
                       handleLogin();
                     }}
                     onEnterLiveTournament={handleEnterLiveTournament}
+                    onStartInstantFreeTeam={(teamCode, mode) => handleStartFreeTeamGame(teamCode, mode)}
                     onNotify={showToast}
                     openSelectorSignal={openMiniSelectorSignal}
                   />
@@ -1737,6 +1783,63 @@ export default function App() {
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
+
+                {/* User Auction Achievements Strip (Best Buy & Most Expensive Buy) on Home */}
+                <div className="md:col-span-12 bento-item glass-dark">
+                  <BuyAchievementsSection
+                    bestBuy={user.bestBuy}
+                    mostExpensiveBuy={user.mostExpensiveBuy}
+                    compact
+                    onViewProfile={() => setCurrentView('profile')}
+                  />
+                </div>
+
+                {/* Instant Free IPL Auction — Choose Free Team & Start Game (No Ticket Needed) */}
+                <div className="md:col-span-12 bento-item bg-gradient-to-br from-emerald-500/12 via-[#0d151d] to-cyan-500/10 border border-emerald-400/35 space-y-4 text-left">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.25em] block">
+                        100% Free · No Ticket Needed
+                      </span>
+                      <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight font-display text-white">
+                        Choose Your Free IPL Team &amp; Start
+                      </h2>
+                    </div>
+                    <span className="text-xs font-bold text-slate-300">
+                      ₹125 Cr Purse · 10 IPL Franchises
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-1.5">
+                    {IPL_TEAMS.map((team) => {
+                      const active = selectedFreeHomeTeam === team.code;
+                      return (
+                        <button
+                          key={team.code}
+                          type="button"
+                          onClick={() => setSelectedFreeHomeTeam(team.code)}
+                          className={`p-2 rounded-xl border flex flex-col items-center gap-1 transition-all cursor-pointer ${
+                            active
+                              ? 'bg-emerald-400/20 border-emerald-400 text-white scale-[1.03]'
+                              : 'bg-black/40 border-white/10 text-slate-400 hover:border-white/25 hover:text-white'
+                          }`}
+                        >
+                          <TeamLogo code={team.code} size={22} />
+                          <span className="text-[10px] font-extrabold">{team.code}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStartFreeTeamGame(selectedFreeHomeTeam, 'mini')}
+                    className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 active:scale-[0.99] text-black font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>Start Free Game as {selectedFreeHomeTeam}</span>
+                  </button>
+                </div>
 
                 {/* Create Room Card */}
                 <div className="md:col-span-12 bento-item glass-dark relative overflow-hidden group">

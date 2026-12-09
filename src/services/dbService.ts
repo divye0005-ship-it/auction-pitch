@@ -2,7 +2,7 @@ import { db, auth, runTransaction, increment, arrayUnion } from '../firebase';
 import { 
   doc, getDoc, setDoc, collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, getDocs, serverTimestamp, getCountFromServer, orderBy, limit, limitToLast, Timestamp
 } from 'firebase/firestore';
-import { UserProfile, Room, Player, Message } from '../types';
+import { UserProfile, Room, Player, Message, BuyAchievement } from '../types';
 import { getNextBidAmount } from '../lib/auctionUtils';
 
 const devLog = (...args: unknown[]) => {
@@ -399,10 +399,104 @@ export const dbService = {
         if (data.displayName) cached.data.displayName = data.displayName;
         if (data.photoURL) cached.data.photoURL = data.photoURL;
         cached.timestamp = Date.now();
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(LOCAL_PROFILE_KEY + uid, JSON.stringify({ data: cached.data, timestamp: Date.now() }));
+          } catch (e) {}
+        }
       }
       await updateDoc(doc(db, 'users', uid), data);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+    }
+  },
+
+  async recordUserBuyAchievement(
+    uid: string,
+    player: Player,
+    priceLakhs: number
+  ): Promise<{ bestBuy?: BuyAchievement; mostExpensiveBuy?: BuyAchievement } | null> {
+    if (!uid || !player || priceLakhs <= 0) return null;
+    try {
+      let currentProfile: UserProfile | null = profileCache.get(uid)?.data || null;
+      if (!currentProfile && typeof window !== 'undefined') {
+        try {
+          const raw = localStorage.getItem(LOCAL_PROFILE_KEY + uid);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed?.data) currentProfile = parsed.data as UserProfile;
+          }
+        } catch {}
+      }
+
+      const priceCrore = Math.max(priceLakhs / 100, 0.25);
+      const valueRatio = Number(((player.auctionScore || 75) / priceCrore).toFixed(2));
+      const candidate: BuyAchievement = {
+        playerId: player.playerId,
+        playerName: player.name,
+        role: player.role,
+        team: player.team,
+        photoUrl: player.photoUrl || '',
+        priceLakhs,
+        auctionScore: player.auctionScore || 75,
+        valueRatio,
+        achievedAt: Date.now(),
+      };
+
+      const prevBest = currentProfile?.bestBuy;
+      const prevExpensive = currentProfile?.mostExpensiveBuy;
+
+      const isNewBest =
+        !prevBest ||
+        candidate.valueRatio > (prevBest.valueRatio || 0) ||
+        (candidate.valueRatio === prevBest.valueRatio && candidate.auctionScore > prevBest.auctionScore);
+
+      const isNewMostExpensive =
+        !prevExpensive || candidate.priceLakhs > (prevExpensive.priceLakhs || 0);
+
+      if (!isNewBest && !isNewMostExpensive) {
+        return null;
+      }
+
+      const patch: { bestBuy?: BuyAchievement; mostExpensiveBuy?: BuyAchievement } = {};
+      if (isNewBest) patch.bestBuy = candidate;
+      if (isNewMostExpensive) patch.mostExpensiveBuy = candidate;
+
+      if (currentProfile) {
+        const updatedProfile: UserProfile = {
+          ...currentProfile,
+          ...(patch.bestBuy ? { bestBuy: patch.bestBuy } : {}),
+          ...(patch.mostExpensiveBuy ? { mostExpensiveBuy: patch.mostExpensiveBuy } : {}),
+        };
+        profileCache.set(uid, { data: updatedProfile, timestamp: Date.now() });
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(
+              LOCAL_PROFILE_KEY + uid,
+              JSON.stringify({ data: updatedProfile, timestamp: Date.now() })
+            );
+          } catch {}
+        }
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('auctionpitch:profile-achievements-updated', {
+            detail: { uid, ...patch },
+          })
+        );
+      }
+
+      if (!isCircuitBreakerActive()) {
+        await updateDoc(doc(db, 'users', uid), patch as any).catch((err) => {
+          console.warn('Could not persist buy achievement to Firestore:', err);
+        });
+      }
+
+      return patch;
+    } catch (err) {
+      console.warn('recordUserBuyAchievement warning:', err);
+      return null;
     }
   },
 

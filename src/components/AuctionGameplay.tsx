@@ -330,6 +330,11 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         amount: endingBidAmount
       });
       speak(`${currentPlayer.name} sold to ${buyerName} for ${endingBidAmount >= 100 ? (endingBidAmount/100).toFixed(2) + ' Crore' : endingBidAmount + ' Lakhs'}!`);
+
+      // Record personal Best Buy & Most Expensive Buy achievements when this user wins the player
+      if (endingBidderId === myEntityId && !isSpectatorHost) {
+        dbService.recordUserBuyAchievement(user.uid, currentPlayer, endingBidAmount);
+      }
     } else {
       setSoldStatus({
         isSold: false,

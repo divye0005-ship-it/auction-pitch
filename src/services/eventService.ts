@@ -705,25 +705,44 @@ export const eventService = {
       return { event: updatedEvent, ticket: privateBooking };
     });
 
-    // If the event already has a live waiting lobby, automatically add the new franchise owner to the room
+    // If the event is already live, automatically add the new franchise owner to the room
+    // (works for waiting lobbies AND active Free games so users can pick a Free team and play immediately!)
     if (result.event.status === 'live' && result.event.liveRoomId) {
       try {
         const roomRef = doc(db, 'rooms', result.event.liveRoomId);
         const roomSnap = await getDoc(roomRef);
         if (roomSnap.exists()) {
           const roomData = roomSnap.data() as Room;
-          if (roomData.status === 'waiting' && !roomData.players?.[user.uid]) {
+          const canJoinLiveRoom =
+            roomData.status === 'waiting' ||
+            (roomData.status === 'active' && result.event.dealPrice === 0);
+
+          if (canJoinLiveRoom && !roomData.players?.[user.uid]) {
             const purseLakhs = roomData.purseLimit || result.event.purseCrore * 100;
+            const nextPlayers = { ...(roomData.players || {}) };
+            const nextTeamAssignments = { ...(roomData.teamAssignments || {}) };
+
+            // If an AI bot was holding this IPL franchise in a Free live game, hand control over to the human player
+            for (const [existingUid, existingPlayer] of Object.entries(nextPlayers)) {
+              if (existingPlayer?.isBot && existingPlayer?.teamCode === teamCode) {
+                delete nextPlayers[existingUid];
+                delete nextTeamAssignments[existingUid];
+              }
+            }
+
+            nextPlayers[user.uid] = {
+              uid: user.uid,
+              displayName: `${teamCode} · ${user.displayName || 'Cricket Owner'}`,
+              photoURL:
+                user.photoURL ||
+                `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.uid)}`,
+              teamCode,
+            };
+            nextTeamAssignments[user.uid] = teamCode;
+
             const patch: Record<string, any> = {
-              [`players.${user.uid}`]: {
-                uid: user.uid,
-                displayName: `${teamCode} · ${user.displayName || 'Cricket Owner'}`,
-                photoURL:
-                  user.photoURL ||
-                  `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.uid)}`,
-                teamCode,
-              },
-              [`teamAssignments.${user.uid}`]: teamCode,
+              players: nextPlayers,
+              teamAssignments: nextTeamAssignments,
               lastActivityAt: serverTimestamp(),
             };
             if (!roomData.squads?.[teamCode]) {
@@ -736,7 +755,7 @@ export const eventService = {
           }
         }
       } catch (err) {
-        console.warn('Could not auto-add new ticket holder to live waiting room:', err);
+        console.warn('Could not auto-add new franchise owner to live room:', err);
       }
     }
 

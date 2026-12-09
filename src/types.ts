@@ -1,3 +1,15 @@
+export interface BuyAchievement {
+  playerId: string;
+  playerName: string;
+  role: 'Batter' | 'Bowler' | 'All-Rounder' | 'Wicket-Keeper';
+  team: string;
+  photoUrl?: string;
+  priceLakhs: number;
+  auctionScore: number;
+  valueRatio: number;
+  achievedAt: number;
+}
+
 export interface UserProfile {
   uid: string;
   displayName: string;
@@ -5,6 +17,8 @@ export interface UserProfile {
   email: string;
   role: 'admin' | 'user' | 'guest';
   totalWinnings: number;
+  bestBuy?: BuyAchievement;
+  mostExpensiveBuy?: BuyAchievement;
   createdAt: any;
 }
 

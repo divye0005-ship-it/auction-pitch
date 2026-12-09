@@ -31,6 +31,7 @@ interface PinnedTournamentEventsProps {
   user: UserProfile | null;
   onRequireLogin: () => void;
   onEnterLiveTournament: (roomId: string) => void;
+  onStartInstantFreeTeam?: (teamCode: IplTeamCode, mode: 'mini' | 'mega') => void;
   onNotify?: (msg: string) => void;
   openSelectorSignal?: number;
 }
@@ -59,6 +60,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
   user,
   onRequireLogin,
   onEnterLiveTournament,
+  onStartInstantFreeTeam,
   onNotify,
   openSelectorSignal = 0,
 }) => {
@@ -361,7 +363,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                         }}
                         className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 font-bold text-[11px] hover:bg-emerald-500/30 transition-all cursor-pointer whitespace-nowrap"
                       >
-                        View Pass
+                        {isFree ? 'Your Team' : 'View Pass'}
                       </button>
                     )}
                   </>
@@ -375,7 +377,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                     className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-extrabold text-[11px] inline-flex items-center gap-1 hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
                   >
                     <Gift className="w-3 h-3" />
-                    <span>{isLive ? 'Join Live · FREE' : 'Pick Team · FREE'}</span>
+                    <span>{isLive ? 'Choose Team & Play' : 'Choose Free Team'}</span>
                   </button>
                 ) : (
                   <>
@@ -534,8 +536,8 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                     <div className="flex items-baseline gap-1.5 tabular-nums">
                       {isFree ? (
                         <>
-                          <span className="text-emerald-400 font-black text-base">FREE (₹0)</span>
-                          <span className="text-slate-300 font-semibold">Instant Join</span>
+                          <span className="text-emerald-400 font-black text-base">FREE GAME</span>
+                          <span className="text-slate-300 font-semibold">No Ticket Needed · Pick Team</span>
                         </>
                       ) : (
                         <>
@@ -553,7 +555,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                     </div>
                   </div>
 
-                  {/* Active Pass Banner */}
+                  {/* Active Team / Pass Banner */}
                   {modalActiveTicket && (
                     <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-400/35 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                       <div className="flex items-center gap-3.5">
@@ -562,14 +564,15 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                           <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
                             <span className="text-emerald-300 inline-flex items-center gap-1">
                               <CheckCircle2 className="w-4 h-4" />
-                              Your Pass: {IPL_TEAM_MAP[modalActiveTicket.teamCode].name}
+                              {isFree ? 'Your Free Team' : 'Your Pass'}: {IPL_TEAM_MAP[modalActiveTicket.teamCode].name}
                             </span>
                             <span className="text-slate-500">·</span>
                             <span className="text-white">Seat #{modalActiveTicket.slotNumber}</span>
                           </div>
                           <p className="text-xs text-slate-300 mt-1">
-                            Status:{' '}
-                            {modalActiveTicket.status === 'approved' ? (
+                            {isFree ? (
+                              <strong className="text-emerald-400">Ready (No Ticket Needed)</strong>
+                            ) : modalActiveTicket.status === 'approved' ? (
                               <strong className="text-emerald-400">Approved &amp; Confirmed</strong>
                             ) : (
                               <strong className="text-amber-300">Allotted · Pending Review</strong>
@@ -579,19 +582,36 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                         </div>
                       </div>
 
-                      {isLive && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveModalEventId(null);
-                            onEnterLiveTournament(modalEvent.liveRoomId!);
-                          }}
-                          className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
-                        >
-                          <span>Enter Live Auction</span>
-                          <ArrowRight className="w-4 h-4" />
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        {isLive ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModalEventId(null);
+                              onEnterLiveTournament(modalEvent.liveRoomId!);
+                            }}
+                            className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Enter Live Auction</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        ) : isFree && onStartInstantFreeTeam ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveModalEventId(null);
+                              onStartInstantFreeTeam(
+                                modalActiveTicket.teamCode,
+                                modalEvent.auctionType === 'mega' ? 'mega' : 'mini'
+                              );
+                            }}
+                            className="px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                          >
+                            <span>Play Free Now ({modalActiveTicket.teamCode})</span>
+                            <ArrowRight className="w-4 h-4" />
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   )}
 
@@ -680,7 +700,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
                           {isMyTeam ? (
                             <div className="w-full py-2 px-3 rounded-xl bg-emerald-500/20 text-emerald-300 text-xs font-bold text-center">
-                              {modalActiveTicket.status === 'approved' ? 'Pass Confirmed' : 'Pending Review'}
+                              {isFree
+                                ? 'Team Selected'
+                                : modalActiveTicket.status === 'approved'
+                                  ? 'Pass Confirmed'
+                                  : 'Pending Review'}
                             </div>
                           ) : availability.canBook && availability.nextSlotNumber ? (
                             <button
@@ -698,7 +722,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                                   );
                                   return;
                                 }
-                                // Free tickets auto-confirm immediately with 1 tap (zero checkout modal)
+                                // Free game: no ticket needed — immediately choose team and start/lock!
                                 if (isFree) {
                                   handleInstantFreeClaim(modalEvent, team.code);
                                   return;
@@ -716,11 +740,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                               }`}
                             >
                               {claimingFreeTeam === team.code
-                                ? 'Confirming...'
+                                ? 'Starting...'
                                 : isFree
                                   ? isLive
-                                    ? 'Join Live · FREE'
-                                    : 'Claim · FREE'
+                                    ? 'Choose & Start'
+                                    : 'Choose Free Team'
                                   : `Get Pass · ₹${modalEvent.dealPrice}`}
                             </button>
                           ) : (
