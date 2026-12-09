@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Room, UserProfile } from '../types';
 import { dbService } from '../services/dbService';
 import { User, LogOut, Play, Plus, Bot, ShieldCheck, Clock, Users, Copy, Check, Send } from 'lucide-react';
+import { AUCTION_FORMAT_RULES } from '../data/iplTeams';
 
 interface RoomLobbyProps {
   room: Room;
@@ -219,15 +220,16 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
         {/* Rules/Tips Card */}
         <div className="md:col-span-4 bento-item glass-dark bg-gradient-to-br from-purple-600/10 to-pink-600/10">
           <h3 className="text-xl font-black uppercase tracking-tighter mb-6 font-display">Auction Rules</h3>
-          <ul className="space-y-4">
+          <ul className="space-y-3">
             {[
-              "₹100 Crore starting purse",
+              "₹100 Crore starting purse (₹125 Cr in Official IPL Auctions)",
               "Base price starts at ₹25 Lakhs",
-              "Minimum squad: 11 players",
-              "Real-time bidding with bots",
-              "Highest bidder wins the player"
+              "Real-time bidding with friends or bots",
+              "Highest bidder wins the player",
+              AUCTION_FORMAT_RULES.miniFull,
+              AUCTION_FORMAT_RULES.megaFull,
             ].map((rule, i) => (
-              <li key={i} className="flex items-start gap-3 text-xs font-bold text-slate-400">
+              <li key={i} className="flex items-start gap-3 text-xs font-bold text-slate-300 leading-relaxed">
                 <div className="w-5 h-5 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0 text-[10px] text-cyan-400">
                   {i + 1}
                 </div>
@@ -236,9 +238,9 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
             ))}
           </ul>
           
-          <div className="mt-12 p-4 rounded-2xl bg-white/5 border border-white/5">
+          <div className="mt-6 p-4 rounded-2xl bg-white/5 border border-white/5">
             <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest block mb-2">Pro Tip</span>
-            <p className="text-[11px] text-slate-500 leading-relaxed font-bold">
+            <p className="text-[11px] text-slate-400 leading-relaxed font-bold">
               Don't blow your entire purse on one superstar. Balance is key to winning the league!
             </p>
           </div>

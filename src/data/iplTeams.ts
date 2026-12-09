@@ -122,15 +122,27 @@ export const IPL_TEAM_MAP: Record<IplTeamCode, IplTeamMeta> = IPL_TEAMS.reduce(
   {} as Record<IplTeamCode, IplTeamMeta>
 );
 
+export const AUCTION_FORMAT_RULES = {
+  miniShort: 'Mini Auction: FREE · Organised by Admin every day',
+  miniFull: 'Mini Auction is 100% FREE and organised by Admin every day.',
+  megaShort: 'Mega Auction: ₹9 Ticket · Win Smartwatch, Gaming Console, Cricket Bat & more!',
+  megaFull:
+    'Mega Auction entry ticket is ₹9 — grab a chance to win exciting prizes like Smartwatch, Gaming Console, Cricket Bat & more!',
+  megaPrizeLabel: 'Smartwatch, Gaming Console, Cricket Bat & more',
+  miniPrizeLabel: 'Daily Champion Trophy',
+} as const;
+
 export const MINI_AUCTION_CONFIG = {
   eventId: 'ipl-mini-auction-2026',
-  title: 'IPL Mini Auction 2026',
-  subtitle: 'Official 10-Team Live Auction Championship',
+  title: 'IPL Mega Auction 2026',
+  subtitle: '₹9 Ticket · Grab a chance to win Smartwatch, Gaming Console, Cricket Bat & more',
   // 12 December 2026, 12:00 PM IST (+05:30)
   startTimeIso: '2026-12-12T12:00:00+05:30',
   displayDateLabel: '12 Dec 2026 · 12:00 PM IST',
   originalPrice: 49,
   dealPrice: 9,
+  megaOriginalPrice: 49,
+  megaDealPrice: 9,
   purseCrore: 125,
   purseLakhs: 12500,
   minSquadSize: 18,
@@ -138,7 +150,7 @@ export const MINI_AUCTION_CONFIG = {
   maxOverseas: 8,
   maxUsersPerTeam: 2,
   maxTotalUsers: 20,
-  prizeLabel: 'Smartwatch',
+  prizeLabel: 'Smartwatch, Gaming Console, Cricket Bat & more',
   upiId: 'divye64@oksbi',
   upiPayeeName: 'Divye Lalwani',
   upiQrImage: '/assets/aistudio/GooglePay_QR__1__324ef936.png',

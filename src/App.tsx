@@ -16,7 +16,7 @@ import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
-import { IPL_TEAMS, isAdminEmail } from './data/iplTeams';
+import { AUCTION_FORMAT_RULES, IPL_TEAMS, isAdminEmail } from './data/iplTeams';
 import { eventService, getEventStartTimeMs, getUserTicketInEvent } from './services/eventService';
 import {
   isChunkLoadError,
@@ -142,6 +142,9 @@ export default function App() {
   useEffect(() => {
     if (room?.status === 'finished' && room.roomId !== lastFinishedRoomId) {
       setLastFinishedRoomId(room.roomId);
+      if (user?.uid) {
+        dbService.flushPendingUserWrites(user.uid).catch(() => {});
+      }
       if (!room.isTournament) {
         setMiniPromoContext('post_game');
         setShowMiniPromo(true);
@@ -151,7 +154,7 @@ export default function App() {
         players_count: Object.keys(room.players || {}).length,
       });
     }
-  }, [room?.status, room?.roomId, room?.isTournament, lastFinishedRoomId]);
+  }, [room?.status, room?.roomId, room?.isTournament, lastFinishedRoomId, user?.uid]);
 
   // Show IPL Mini Auction promotional popup once per browser session on landing
   useEffect(() => {
@@ -171,19 +174,19 @@ export default function App() {
     }
   }, [loading, room, currentPath]);
 
-  // Auto-open Rooms view after Google sign-in if user clicked Book Pass from promo banner
+  // Auto-open Play view after Google sign-in if user clicked a pinned auction CTA
   useEffect(() => {
     if (user && pendingOpenRoomsAfterLogin) {
       setPendingOpenRoomsAfterLogin(false);
-      setCurrentView('rooms');
+      setCurrentView('play');
       setOpenMiniSelectorSignal((n) => n + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [user, pendingOpenRoomsAfterLogin]);
   const [showQR, setShowQR] = useState(false);
   const [resumableRoom, setResumableRoom] = useState<Room | null>(null);
-  const [latestPublicRoom, setLatestPublicRoom] = useState<Room | null>(null);
   const [deletingRoomId, setDeletingRoomId] = useState<string | null>(null);
+  const lastRoomsRefreshAtRef = useRef<number>(0);
 
   useEffect(() => {
     const handleError = (event: ErrorEvent) => {
@@ -280,6 +283,7 @@ export default function App() {
   const [createOptions, setCreateOptions] = useState({ players: 5, timer: 15, isPublic: true, includeBots: false });
   const [publicRooms, setPublicRooms] = useState<Room[]>([]);
   const [currentView, setCurrentView] = useState<'play' | 'rooms' | 'leaderboard' | 'profile' | 'review'>('play');
+  const [roomsTabMode, setRoomsTabMode] = useState<'create' | 'join'>('create');
   const [selectedFreeHomeTeam, setSelectedFreeHomeTeam] = useState<IplTeamCode>('RCB');
 
   // Keep Best Buy & Most Expensive Buy achievements live-synced in user state right after any win
@@ -369,7 +373,7 @@ export default function App() {
       cancelled = true;
       timers.forEach((id) => window.clearTimeout(id));
     };
-  }, [user?.uid, user?.email, room?.roomId, currentView]);
+  }, [user?.uid, user?.email, room?.roomId]);
 
   const testVoice = () => {
     if (!window.speechSynthesis) return;
@@ -412,12 +416,7 @@ export default function App() {
             await dbService.createUserProfile(newProfile);
             setUser(newProfile);
           }
-          
-          // Fetch rank
-          const rank = await dbService.getUserRank(firebaseUser.uid, profile ? (profile.totalWinnings || 0) : 0);
-          if (rank !== null) {
-            setUserRank(rank);
-          }
+          // Rank is fetched once via the dedicated userRank effect below (avoids duplicate Firestore reads on login)
         } catch (error: any) {
           console.warn('Auth state fallback:', error);
           // Zero-downtime offline fallback: never lock the user out!
@@ -444,39 +443,32 @@ export default function App() {
   useEffect(() => {
     if (!user?.uid || room) {
       setResumableRoom(null);
-      setLatestPublicRoom(null);
       return;
     }
 
-    const fetchRoomsInfo = async () => {
+    const fetchResumableRoom = async () => {
       try {
-        // FAST PATH: use localStorage to resume room
+        // FAST PATH: only check localStorage activeRoomId (0 reads when no active session)
         const savedRoomId = safeGetItem('activeRoomId');
-        if (savedRoomId) {
-          const roomData = await dbService.getRoom(savedRoomId);
-          if (roomData && ['waiting', 'active'].includes(roomData.status)) {
-            if (roomData.players && roomData.players[user.uid]) {
-              setResumableRoom(roomData);
-              return;
-            }
-          } else {
-            safeRemoveItem('activeRoomId');
+        if (!savedRoomId) {
+          setResumableRoom(null);
+          return;
+        }
+        const roomData = await dbService.getRoom(savedRoomId);
+        if (roomData && ['waiting', 'active'].includes(roomData.status)) {
+          if (roomData.players && roomData.players[user.uid]) {
+            setResumableRoom(roomData);
+            return;
           }
         }
-        // Discover latest waiting public room (uses 60s cache, quota-safe)
-        const publicRoomsList = await dbService.getPublicRooms();
-        if (publicRoomsList && publicRoomsList.length > 0) {
-          const availableRoom = publicRoomsList.find(r => r.hostId !== user.uid && Object.keys(r.players || {}).length < r.playersCount);
-          setLatestPublicRoom(availableRoom || publicRoomsList[0] || null);
-        } else {
-          setLatestPublicRoom(null);
-        }
+        safeRemoveItem('activeRoomId');
+        setResumableRoom(null);
       } catch (err) {
-        console.error("Failed to fetch initial rooms state", err);
+        console.error("Failed to check resumable room", err);
       }
     };
 
-    fetchRoomsInfo();
+    fetchResumableRoom();
   }, [user?.uid, room?.roomId]);
 
   useEffect(() => {
@@ -502,10 +494,14 @@ export default function App() {
   }, [room?.roomId]);
 
   const fetchPublicRooms = async (forceRefresh = false) => {
-    if (user?.uid) {
-      const rooms = await dbService.getPublicRooms(forceRefresh);
-      setPublicRooms(rooms);
+    if (!user?.uid) return;
+    if (forceRefresh) {
+      const now = Date.now();
+      if (now - lastRoomsRefreshAtRef.current < 5000) return;
+      lastRoomsRefreshAtRef.current = now;
     }
+    const rooms = await dbService.getPublicRooms(forceRefresh);
+    setPublicRooms(rooms.filter((r) => !r.isTournament));
   };
 
   // Only query public rooms when the user opens the rooms directory view
@@ -530,23 +526,15 @@ export default function App() {
     updateRank();
   }, [user?.uid, user?.totalWinnings]);
 
-  // Automatically delete inactive rooms (inactive >= 1 hour) every 1 hour
+  // Clean local offline rooms for all users; run cloud inactive room cleanup ONLY for admins to preserve Firestore quota
   useEffect(() => {
     dbService.cleanupLocalInactiveRooms();
-    if (!user?.uid) return;
+    if (!user?.uid || !isAdminEmail(user.email)) return;
 
-    const runInactiveRoomCleanup = async () => {
-      try {
-        await dbService.cleanupInactiveRooms();
-      } catch (e) {
-        console.error('Inactive room cleanup failed:', e);
-      }
-    };
-
-    runInactiveRoomCleanup();
-    const intervalId = setInterval(runInactiveRoomCleanup, 60 * 60 * 1000);
-    return () => clearInterval(intervalId);
-  }, [user?.uid]);
+    dbService.cleanupInactiveRooms().catch((e) => {
+      console.error('Inactive room cleanup failed:', e);
+    });
+  }, [user?.uid, user?.email]);
 
   // Removed global seedAndCleanup that costs 200 read quotas per session.
 
@@ -796,13 +784,14 @@ export default function App() {
       handleLogin();
       return;
     }
-    setCurrentView('rooms');
+    setCurrentView('play');
     setOpenMiniSelectorSignal((n) => n + 1);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleLeaveRoom = async () => {
     if (!room || !user) return;
+    dbService.flushPendingUserWrites(user.uid).catch(() => {});
     const playersArr = Object.values(room.players || {}) as any[];
     const humanPlayers = playersArr.filter(p => !p.isBot);
     safeRemoveItem('activeRoomId');
@@ -1107,11 +1096,12 @@ export default function App() {
               ))}
             </div>
 
-            {/* Live Pinned IPL Mini & Mega Auction Events visible directly on Landing Page for Reels visitors */}
+            {/* Live Pinned IPL Mini & Mega Auction Events visible directly on Landing Page */}
             <div className="mt-16 w-full text-left">
               <Suspense fallback={null}>
                 <PinnedTournamentEvents
                   user={null}
+                  maxDisplay={3}
                   onRequireLogin={() => {
                     setPendingOpenRoomsAfterLogin(true);
                     handleLogin();
@@ -1214,6 +1204,14 @@ export default function App() {
                   <p className="text-slate-400 leading-relaxed">
                     Every signed cricketer adds their Auction Score to your franchise tally. Outscore rivals and climb the global Hall of Fame.
                   </p>
+                </div>
+              </div>
+              <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 text-emerald-200 font-semibold">
+                  {AUCTION_FORMAT_RULES.miniFull}
+                </div>
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/25 text-amber-200 font-semibold">
+                  {AUCTION_FORMAT_RULES.megaFull}
                 </div>
               </div>
             </section>
@@ -1540,13 +1538,12 @@ export default function App() {
                                 <div>
                                   <h3 className="text-cyan-400 font-black uppercase tracking-widest text-xs mb-4">Quick Rules</h3>
                                   <ol className="space-y-3 list-decimal list-inside font-bold">
-                                    <li>Create room or join room from public or private room using your friends code.</li>
-                                    <li>You can create a room of 2, 3, 5, 10 and if you're in a hurry you can reduce the bid time to 10 seconds.</li>
-                                    <li>If you're playing alone, you can also create a room with bots. It's an IPL auction expert.</li>
-                                    <li>Place bids and win to add that particular player to your dream team.</li>
-                                    <li>The player with the highest total squad score wins the battle.</li>
-                                    <li>You can choose dark theme or white theme in the profile section.</li>
-                                    <li>You can also choose your name in the profile section.</li>
+                                    <li><span className="text-emerald-300">{AUCTION_FORMAT_RULES.miniFull}</span></li>
+                                    <li><span className="text-amber-300">{AUCTION_FORMAT_RULES.megaFull}</span></li>
+                                    <li>Create or join a custom auction room in the Rooms tab using number of players, bid timer, or a friend's 6-character code.</li>
+                                    <li>No players available? Play an offline auction anytime on the Play tab against smart AI bots.</li>
+                                    <li>Place bids and win to add that player to your dream team — highest total squad score wins!</li>
+                                    <li>Track your Best Buy and Most Expensive Buy achievements right on the Play tab and in your Profile.</li>
                                   </ol>
                                 </div>
                               </div>
@@ -1614,33 +1611,313 @@ export default function App() {
                 />
               </Suspense>
             ) : currentView === 'rooms' ? (
-              <div className="bento-item glass-dark">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                  <div>
-                    <h2 className="text-3xl font-black uppercase tracking-tighter font-display">Public Auctions</h2>
-                    <p className="text-[11px] font-bold text-slate-500 mt-1">Pinned official tournaments &amp; live public rooms (inactive rooms auto-delete after 1 hr)</p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                    <button 
-                      onClick={() => fetchPublicRooms(true)}
-                      className="px-4 py-2 rounded-xl glass hover:bg-white/10 transition-all text-slate-300 text-[10px] font-black uppercase tracking-widest flex items-center gap-2"
-                    >
-                      <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                      </svg>
-                      Refresh
-                    </button>
-                    <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-green-500/10 text-green-400 text-[10px] font-black uppercase tracking-widest">
-                      <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                      {publicRooms.length} Live Rooms
+              <div className="space-y-6">
+                {/* Create / Join Auction Card (Segmented Toggle defaulting to Create) */}
+                <div className="bento-item glass-dark space-y-5 text-left">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-2xl sm:text-3xl font-black uppercase tracking-tighter font-display text-white">
+                        Create or Join Auction
+                      </h2>
+                      <p className="text-xs text-slate-400 font-semibold mt-0.5">
+                        Host a custom room with friends or join instantly with a room code.
+                      </p>
+                    </div>
+
+                    {/* Segmented Toggle: Create (Default) | Join */}
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-black/50 border border-white/10 w-full sm:w-56 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setRoomsTabMode('create')}
+                        className={`py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          roomsTabMode === 'create'
+                            ? 'bg-cyan-400 text-black shadow-[0_0_16px_rgba(34,211,238,0.3)]'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Create
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRoomsTabMode('join')}
+                        className={`py-2.5 px-4 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
+                          roomsTabMode === 'join'
+                            ? 'bg-purple-500 text-white shadow-[0_0_16px_rgba(168,85,247,0.3)]'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        Join
+                      </button>
                     </div>
                   </div>
+
+                  {roomsTabMode === 'create' ? (
+                    <div className="space-y-5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div className="flex flex-col">
+                          <span className="text-[11px] text-slate-300 uppercase font-black tracking-widest mb-2.5">
+                            Number of Players
+                          </span>
+                          <div className="grid grid-cols-4 gap-2">
+                            {[2, 3, 5, 10].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() => setCreateOptions({ ...createOptions, players: n })}
+                                className={`py-3 rounded-xl text-sm font-black transition-all cursor-pointer ${
+                                  createOptions.players === n
+                                    ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(34,211,238,0.3)]'
+                                    : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                                }`}
+                              >
+                                {n}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col">
+                          <span className="text-[11px] text-slate-300 uppercase font-black tracking-widest mb-2.5">
+                            Bid Timer
+                          </span>
+                          <div className="grid grid-cols-3 gap-2">
+                            {[10, 15, 20].map((n) => (
+                              <button
+                                key={n}
+                                type="button"
+                                onClick={() => setCreateOptions({ ...createOptions, timer: n })}
+                                className={`py-3 rounded-xl text-sm font-black transition-all cursor-pointer ${
+                                  createOptions.timer === n
+                                    ? 'bg-purple-500 text-white shadow-[0_0_15px_rgba(168,85,247,0.3)]'
+                                    : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                                }`}
+                              >
+                                {n}s
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col">
+                          <span className="text-[11px] text-slate-300 uppercase font-black tracking-widest mb-2.5">
+                            Room Visibility
+                          </span>
+                          <div className="grid grid-cols-2 gap-2">
+                            {[true, false].map((v) => (
+                              <button
+                                key={v ? 'public' : 'private'}
+                                type="button"
+                                onClick={() => setCreateOptions({ ...createOptions, isPublic: v })}
+                                className={`py-3 rounded-xl text-sm font-black transition-all cursor-pointer ${
+                                  createOptions.isPublic === v
+                                    ? 'bg-amber-400 text-black shadow-[0_0_15px_rgba(251,191,36,0.3)]'
+                                    : 'bg-white/5 text-slate-400 hover:bg-white/10'
+                                }`}
+                              >
+                                {v ? 'Public' : 'Private'}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCreateRoom}
+                        disabled={isCreating}
+                        className="w-full py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-purple-600 text-white font-black text-sm sm:text-base tracking-widest uppercase flex items-center justify-center gap-3 shadow-[0_0_24px_rgba(34,211,238,0.25)] hover:brightness-105 active:scale-[0.99] transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        {isCreating ? (
+                          <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <Plus className="w-5 h-5" />
+                        )}
+                        <span>
+                          {isCreating
+                            ? 'Launching...'
+                            : createOptions.isPublic
+                              ? 'Create Public Auction'
+                              : 'Create Private Auction'}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <p className="text-xs text-slate-400 font-semibold">
+                        Enter the 6-character room code shared by your friend to join immediately.
+                      </p>
+                      <div className="flex flex-col sm:flex-row gap-3">
+                        <input
+                          type="text"
+                          value={joinCode}
+                          onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+                          maxLength={8}
+                          placeholder="ENTER CODE"
+                          className="flex-1 bg-white/5 border border-white/15 rounded-2xl px-6 py-4 text-xl font-black tracking-[0.4em] uppercase focus:outline-none focus:border-cyan-400 focus:bg-white/10 transition-all text-center text-white placeholder:text-slate-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleJoinRoom}
+                          disabled={!joinCode.trim()}
+                          className="sm:w-48 py-4 px-6 rounded-2xl bg-white text-black font-black text-sm tracking-widest uppercase flex items-center justify-center gap-2 hover:bg-cyan-400 transition-all disabled:opacity-40 cursor-pointer"
+                        >
+                          <span>Join Now</span>
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Pinned Official & Scheduled IPL Auction Room Cards */}
+                {/* Available Created Rooms ONLY (No IPL Mini or Mega Auctions here) */}
+                <div className="bento-item glass-dark">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                    <div className="text-left">
+                      <h3 className="text-2xl font-black uppercase tracking-tighter font-display text-white">
+                        Available Rooms
+                      </h3>
+                      <p className="text-[11px] font-bold text-slate-500 mt-0.5">
+                        Live player-created auction rooms (inactive rooms auto-delete after 1 hr)
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-3 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => fetchPublicRooms(true)}
+                        className="px-4 py-2 rounded-xl glass hover:bg-white/10 transition-all text-slate-300 text-[10px] font-black uppercase tracking-widest flex items-center gap-2 cursor-pointer"
+                      >
+                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                        </svg>
+                        Refresh
+                      </button>
+                      <div className="flex items-center gap-2 px-4 py-2 rounded-xl bg-green-500/10 text-green-400 text-[10px] font-black uppercase tracking-widest">
+                        <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                        {publicRooms.length} Rooms
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <AnimatePresence mode="popLayout">
+                      {publicRooms.map((r, idx) => (
+                        <motion.div
+                          key={r.roomId}
+                          initial={{ opacity: 0, scale: 0.95 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.95 }}
+                          transition={{ delay: idx * 0.04 }}
+                          className="p-5 rounded-3xl bg-white/5 border border-white/10 hover:border-cyan-400/35 transition-all group flex flex-col justify-between"
+                        >
+                          <div className="flex items-center justify-between mb-5">
+                            <div className="flex flex-col text-left">
+                              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-0.5">
+                                {r.title || `Room ${r.roomId}`}
+                              </span>
+                              <span className="text-xl font-black font-display text-cyan-400">{r.roomId}</span>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleDeleteRoom(r.roomId);
+                                  }}
+                                  className="p-2 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all z-20 cursor-pointer"
+                                  title="Delete Room (Admin Only)"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              )}
+                              <div className="flex -space-x-3">
+                                {(Object.values(r.players || {}) as any[]).slice(0, 3).map((p) => (
+                                  <img key={p.uid} src={p.photoURL} className="w-8 h-8 rounded-full border-2 border-[#050505]" alt="" />
+                                ))}
+                                {Object.values(r.players || {}).length > 3 && (
+                                  <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-[#050505] flex items-center justify-center text-[10px] font-black">
+                                    +{Object.values(r.players || {}).length - 3}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between mb-5">
+                            <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+                              <Users className="w-4 h-4" />
+                              {Object.values(r.players || {}).length}/{r.playersCount}
+                            </div>
+                            <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+                              <Play className="w-4 h-4" />
+                              {r.revealTimer}s
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleJoinRoomById(r.roomId)}
+                            className="w-full py-3 rounded-xl bg-white/5 group-hover:bg-cyan-400 group-hover:text-black text-white font-black text-[10px] uppercase tracking-widest transition-all cursor-pointer"
+                          >
+                            Join Auction
+                          </button>
+                        </motion.div>
+                      ))}
+                    </AnimatePresence>
+
+                    {publicRooms.length === 0 && (
+                      <div className="col-span-full py-10 flex flex-col items-center justify-center text-slate-500 gap-3 opacity-70">
+                        <Users className="w-10 h-10" />
+                        <p className="text-xs font-black uppercase tracking-widest">
+                          No created rooms available right now. Create one above!
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* PLAY TAB — STRICT SEQUENCE: 1) Small Resume Bar -> 2) Pinned Auctions -> 3) Free Offline Auction -> 4) Best Buy & Most Expensive Buy */
+              <div className="space-y-4">
+                {/* 1. Compact Small Resume Bar (only if an active auction is running) */}
+                <AnimatePresence mode="wait">
+                  {resumableRoom && (
+                    <motion.div
+                      key="resume-compact"
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500/20 to-purple-600/20 border border-cyan-400/40 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-cyan-500/20 flex items-center justify-center shrink-0">
+                          <Zap className="w-4 h-4 text-cyan-400 animate-pulse" />
+                        </div>
+                        <div className="text-left min-w-0">
+                          <div className="text-xs font-black text-white uppercase tracking-tight truncate">
+                            Resume Auction · #{resumableRoom.roomId}
+                          </div>
+                          <div className="text-[10px] font-bold text-slate-300 truncate">
+                            {Object.keys(resumableRoom.players || {}).length} Players · Live now
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setRoom(resumableRoom)}
+                        className="px-4 py-2 rounded-xl bg-cyan-400 hover:brightness-105 text-black font-black text-[11px] uppercase tracking-wider shrink-0 cursor-pointer"
+                      >
+                        Resume
+                      </button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* 2. Pinned Auctions by Admin (silently capped at 3) */}
                 <Suspense fallback={null}>
                   <PinnedTournamentEvents
                     user={user}
+                    maxDisplay={3}
                     onRequireLogin={() => {
                       setPendingOpenRoomsAfterLogin(true);
                       handleLogin();
@@ -1651,162 +1928,23 @@ export default function App() {
                     openSelectorSignal={openMiniSelectorSignal}
                   />
                 </Suspense>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <AnimatePresence mode="popLayout">
-                    {publicRooms.map((r, idx) => (
-                      <motion.div 
-                        key={r.roomId}
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        exit={{ opacity: 0, scale: 0.9 }}
-                        transition={{ delay: idx * 0.05 }}
-                        className="p-6 rounded-3xl bg-white/5 border border-white/5 hover:border-cyan-400/30 transition-all group flex flex-col justify-between"
-                      >
-                        <div className="flex items-center justify-between mb-6">
-                          <div className="flex flex-col">
-                            <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">{r.title || `Room ${r.roomId}`}</span>
-                            <span className="text-xl font-black font-display text-cyan-400">{r.roomId}</span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {isAdmin && (
-                              <button 
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteRoom(r.roomId);
-                                }}
-                                className="p-2 rounded-lg bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all z-20"
-                                title="Delete Room (Admin Only)"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            )}
-                            <div className="flex -space-x-3">
-                              {(Object.values(r.players || {}) as any[]).slice(0, 3).map((p) => (
-                                <img key={p.uid} src={p.photoURL} className="w-8 h-8 rounded-full border-2 border-[#050505]" alt="" />
-                              ))}
-                              {Object.values(r.players || {}).length > 3 && (
-                                <div className="w-8 h-8 rounded-full bg-slate-800 border-2 border-[#050505] flex items-center justify-center text-[10px] font-black">
-                                  +{Object.values(r.players || {}).length - 3}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        
-                        <div className="flex items-center justify-between mb-6">
-                          <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
-                            <Users className="w-4 h-4" />
-                            {Object.values(r.players || {}).length}/{r.playersCount}
-                          </div>
-                          <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
-                            <Play className="w-4 h-4" />
-                            {r.revealTimer}s
-                          </div>
-                        </div>
-                        
-                        <button 
-                          onClick={() => handleJoinRoomById(r.roomId)}
-                          className="w-full py-3 rounded-xl bg-white/5 group-hover:bg-cyan-400 group-hover:text-black text-white font-black text-[10px] uppercase tracking-widest transition-all"
-                        >
-                          Join Auction
-                        </button>
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                  
-                  {publicRooms.length === 0 && (
-                    <div className="col-span-full py-12 flex flex-col items-center justify-center text-slate-500 gap-4 opacity-50">
-                      <Users className="w-12 h-12" />
-                      <p className="text-xs font-black uppercase tracking-widest">No public rooms available. Create one!</p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                {/* Resume or Recent Room Card */}
-                <AnimatePresence mode="wait">
-                  {resumableRoom ? (
-                    <motion.div 
-                      key="resume"
-                      initial={{ opacity: 0, y: -20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -20 }}
-                      className="md:col-span-12 bento-item bg-gradient-to-r from-cyan-500/20 to-purple-600/20 border-cyan-400/30 relative overflow-hidden group mb-4"
-                    >
-                      <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-                        <div className="flex items-center gap-6">
-                          <div className="w-16 h-16 rounded-2xl bg-cyan-500/20 flex items-center justify-center">
-                            <Zap className="w-8 h-8 text-cyan-400 animate-pulse" />
-                          </div>
-                          <div className="text-left">
-                            <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.3em] mb-1 block">Active Session Found</span>
-                            <h3 className="text-2xl font-black uppercase tracking-tight text-white">Resume Your Auction</h3>
-                            <p className="text-slate-400 font-bold text-xs">Room: {resumableRoom.roomId} • {Object.keys(resumableRoom.players || {}).length} Players</p>
-                          </div>
-                        </div>
-                        <button 
-                          onClick={() => setRoom(resumableRoom)}
-                          className="w-full md:w-auto px-10 py-4 rounded-2xl bg-cyan-400 text-black font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(34,211,238,0.4)]"
-                        >
-                          Resume Now
-                        </button>
-                      </div>
-                    </motion.div>
-                  ) : latestPublicRoom ? (
-                    <motion.div 
-                      key="latest"
-                      initial={{ opacity: 0, y: -20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -20 }}
-                      className="md:col-span-12 bento-item bg-gradient-to-r from-orange-500/10 to-transparent border-orange-500/30 relative overflow-hidden group mb-4"
-                    >
-                      <div className="flex flex-col md:flex-row items-center justify-between gap-6">
-                        <div className="flex items-center gap-6">
-                          <div className="w-16 h-16 rounded-2xl bg-orange-500/20 flex items-center justify-center">
-                            <Sparkles className="w-8 h-8 text-orange-400 animate-pulse" />
-                          </div>
-                          <div className="text-left">
-                            <span className="text-[10px] font-black text-orange-400 uppercase tracking-[0.3em] mb-1 block">Recent Public Auction</span>
-                            <h3 className="text-2xl font-black uppercase tracking-tight text-white">Join {latestPublicRoom.title || 'Live Room'}</h3>
-                            <p className="text-slate-400 font-bold text-xs">Room ID: {latestPublicRoom.roomId} • {Object.keys(latestPublicRoom.players || {}).length}/{latestPublicRoom.playersCount} Players</p>
-                          </div>
-                        </div>
-                        <button 
-                          onClick={() => handleJoinRoomById(latestPublicRoom.roomId)}
-                          className="w-full md:w-auto px-10 py-4 rounded-2xl bg-orange-500 text-white font-black uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(249,115,22,0.3)]"
-                        >
-                          Join Now
-                        </button>
-                      </div>
-                    </motion.div>
-                  ) : null}
-                </AnimatePresence>
 
-                {/* User Auction Achievements Strip (Best Buy & Most Expensive Buy) on Home */}
-                <div className="md:col-span-12 bento-item glass-dark">
-                  <BuyAchievementsSection
-                    bestBuy={user.bestBuy}
-                    mostExpensiveBuy={user.mostExpensiveBuy}
-                    compact
-                    onViewProfile={() => setCurrentView('profile')}
-                  />
-                </div>
-
-                {/* Instant Free IPL Auction — Choose Free Team & Start Game (No Ticket Needed) */}
-                <div className="md:col-span-12 bento-item bg-gradient-to-br from-emerald-500/12 via-[#0d151d] to-cyan-500/10 border border-emerald-400/35 space-y-4 text-left">
+                {/* 3. Free-to-Play Offline Auction */}
+                <div className="bento-item bg-gradient-to-br from-emerald-500/12 via-[#0d151d] to-cyan-500/10 border border-emerald-400/35 space-y-4 text-left">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                      <span className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.25em] block">
-                        100% Free · No Ticket Needed
+                      <span className="text-[10px] font-black text-emerald-400 uppercase tracking-[0.22em] block">
+                        Free to Play · Offline Mode
                       </span>
-                      <h2 className="text-xl sm:text-2xl font-black uppercase tracking-tight font-display text-white">
-                        Choose Your Free IPL Team &amp; Start
+                      <h2 className="text-lg sm:text-2xl font-black uppercase tracking-tight font-display text-white">
+                        No Players Available? Play Offline Auction
                       </h2>
+                      <p className="text-xs text-slate-300 font-semibold mt-0.5">
+                        Pick your free IPL team and bid instantly against smart AI bots — no ticket or wait needed.
+                      </p>
                     </div>
-                    <span className="text-xs font-bold text-slate-300">
-                      ₹125 Cr Purse · 10 IPL Franchises
+                    <span className="text-xs font-bold text-slate-300 shrink-0">
+                      ₹125 Cr Purse · 10 IPL Teams
                     </span>
                   </div>
 
@@ -1831,315 +1969,36 @@ export default function App() {
                     })}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleStartFreeTeamGame(selectedFreeHomeTeam, 'mini')}
-                    className="w-full py-4 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 active:scale-[0.99] text-black font-black text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Start Free Game as {selectedFreeHomeTeam}</span>
-                  </button>
-                </div>
-
-                {/* Create Room Card */}
-                <div className="md:col-span-12 bento-item glass-dark relative overflow-hidden group">
-                  <div className="pointer-events-none absolute top-0 right-0 w-64 h-64 bg-[radial-gradient(circle,rgba(6,182,212,0.12),transparent_65%)] -mr-24 -mt-24"></div>
-                  
-                  <div className="flex items-center justify-between mb-10">
-                    <h2 className="text-4xl font-black uppercase tracking-tighter font-display">Create Room</h2>
-                    <button 
-                      onClick={() => setShowHowToPlay(!showHowToPlay)}
-                      className="p-3 rounded-xl glass hover:bg-white/10 transition-all text-cyan-400 hover:text-white flex items-center gap-2 text-[10px] font-black uppercase tracking-widest"
+                  <div className="flex flex-col sm:flex-row gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleStartFreeTeamGame(selectedFreeHomeTeam, 'mini')}
+                      className="flex-1 py-3.5 px-5 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-105 active:scale-[0.99] text-black font-black text-xs sm:text-sm uppercase tracking-widest flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-emerald-500/20"
                     >
-                      <BookOpen className="w-4 h-4" />
-                      How to Play
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Play Offline as {selectedFreeHomeTeam}</span>
                     </button>
-                  </div>
-
-                  {showHowToPlay && (
-                    <motion.div 
-                      initial={{ opacity: 0, y: -10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="mb-10 p-6 rounded-2xl bg-white/5 border border-cyan-500/20 text-slate-300 text-xs space-y-6 leading-relaxed"
-                    >
-                      <div className="p-4 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between">
-                        <div className="flex flex-col">
-                          <span className="text-[10px] font-black uppercase text-cyan-400">Watch Tutorial</span>
-                          <span className="text-[8px] font-bold text-slate-500">Quick 60s guide</span>
-                        </div>
-                        <a 
-                          href="https://youtube.com/shorts/QCKFZFwpIck?si=pPPDq674_eN4PJex" 
-                          target="_blank" 
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500 text-white hover:bg-red-600 transition-all text-[10px] font-black uppercase tracking-widest shadow-lg shadow-red-500/20"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          Watch Now
-                        </a>
-                      </div>
-
-                      <div>
-                        <h3 className="text-cyan-400 font-black uppercase tracking-widest text-[10px] mb-3">Quick Rules</h3>
-                        <ol className="space-y-3 list-decimal list-inside font-bold">
-                          <li>Create room or join room from public or private room using your friends code.</li>
-                          <li>You can create a room of 2, 3, 5, 10 and if you're in a hurry you can reduce the bid time to 10 seconds.</li>
-                          <li>If you're playing alone, you can also create a room with bots. It's an IPL auction expert.</li>
-                          <li>Place bids and win to add that particular player to your dream team.</li>
-                          <li>The player with the highest total squad score wins the battle.</li>
-                          <li>You can choose dark theme or white theme in the profile section.</li>
-                          <li>You can also choose your name in the profile section.</li>
-                        </ol>
-                      </div>
-                    </motion.div>
-                  )}
-                  
-                  <div className="space-y-10 mb-12">
-                    <div className="flex flex-col">
-                      <span className="text-[12px] text-white uppercase font-black tracking-[0.2em] mb-4">Max Players</span>
-                      <div className="flex gap-3">
-                        {[2, 3, 5, 10].map(n => (
-                          <button 
-                            key={n}
-                            onClick={() => setCreateOptions({ ...createOptions, players: n })}
-                            className={`flex-1 py-4 rounded-2xl text-sm font-black transition-all duration-300 ${createOptions.players === n ? 'bg-cyan-500 text-black shadow-[0_0_20px_rgba(0,242,255,0.3)]' : 'bg-white/5 text-slate-400 hover:bg-white/10'}`}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col">
-                      <span className="text-[12px] text-white uppercase font-black tracking-[0.2em] mb-4">Bid Timer</span>
-                      <div className="flex gap-3">
-                        {[10, 15, 20].map(n => (
-                          <button 
-                            key={n}
-                            onClick={() => setCreateOptions({ ...createOptions, timer: n })}
-                            className={`flex-1 py-4 rounded-2xl text-sm font-black transition-all duration-300 ${createOptions.timer === n ? 'bg-purple-500 text-white shadow-[0_0_20px_rgba(168,85,247,0.3)]' : 'bg-white/5 text-slate-400 hover:bg-white/10'}`}
-                          >
-                            {n}s
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    
-                    <div className="flex flex-col">
-                      <span className="text-[12px] text-white uppercase font-black tracking-[0.2em] mb-4">Room Visibility</span>
-                      <div className="flex gap-3">
-                        {[true, false].map(v => (
-                          <button 
-                            key={v ? 'public' : 'private'}
-                            onClick={() => setCreateOptions({ ...createOptions, isPublic: v })}
-                            className={`flex-1 py-4 rounded-2xl text-sm font-black transition-all duration-300 ${createOptions.isPublic === v ? 'bg-orange-500 text-white shadow-[0_0_20px_rgba(249,115,22,0.3)]' : 'bg-white/5 text-slate-400 hover:bg-white/10'}`}
-                          >
-                            {v ? 'Public' : 'Private'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-4">
-                    <button 
-                      onClick={handleCreateRoom}
+                    <button
+                      type="button"
+                      id="tour-solo-play"
+                      onClick={handlePlaySolo}
                       disabled={isCreating}
-                      className="w-full py-6 rounded-[1.5rem] bg-gradient-to-r from-cyan-400 to-purple-600 text-white font-black text-lg md:text-xl tracking-widest uppercase flex items-center justify-center gap-4 shadow-[0_0_30px_rgba(34,211,238,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="sm:w-auto py-3.5 px-5 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-black text-xs uppercase tracking-widest flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
                     >
-                      {isCreating ? (
-                        <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      ) : (
-                        <Plus className="w-6 h-6" />
-                      )}
-                      {isCreating ? 'Launching...' : createOptions.isPublic ? 'Create Public Room' : 'Create Private Room'}
-                    </button>
-                    
-                    <div className="relative">
-                      <button 
-                        id="tour-solo-play"
-                        onClick={handlePlaySolo}
-                        disabled={isCreating}
-                        className="w-full py-6 rounded-[1.5rem] bg-gradient-to-r from-yellow-400 via-orange-500 to-red-600 text-white font-black text-lg md:text-xl tracking-widest uppercase flex items-center justify-center gap-4 shadow-[0_0_30px_rgba(245,158,11,0.3)] hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50 disabled:cursor-not-allowed relative overflow-hidden"
-                      >
-                        {isCreating ? (
-                          <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                        ) : (
-                          <Play className="w-6 h-6 fill-current" />
-                        )}
-                        {isCreating ? 'Starting...' : 'Play Solo'}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Join Room Card */}
-                <div className="md:col-span-5 bento-item glass-dark flex flex-col justify-between">
-                  <div>
-                    <div className="flex items-center justify-between mb-4">
-                      <h2 className="text-4xl font-black uppercase tracking-tighter font-display">Join Room</h2>
-                      <button 
-                        onClick={() => setCurrentView('rooms')}
-                        className="px-3.5 py-2 rounded-xl bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 text-[10px] font-black uppercase tracking-wider transition-all flex items-center gap-2 border border-purple-500/20"
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                        Public Rooms
-                      </button>
-                    </div>
-                    <p className="text-slate-500 text-sm font-bold mb-8">Got a code? Enter it below or browse public games.</p>
-                  </div>
-                  
-                  <div className="space-y-4">
-                    <input 
-                      type="text"
-                      value={joinCode}
-                      onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                      placeholder="CODE"
-                      className="w-full bg-white/5 border border-white/10 rounded-[1.5rem] px-8 py-6 text-2xl font-black tracking-[0.5em] uppercase focus:outline-none focus:border-cyan-500 focus:bg-white/10 transition-all text-center"
-                    />
-                    <button 
-                      onClick={handleJoinRoom}
-                      className="w-full py-6 rounded-[1.5rem] bg-white text-black font-black text-lg tracking-widest uppercase flex items-center justify-center gap-4 hover:bg-cyan-400 hover:text-black transition-all"
-                    >
-                      Join Now
-                      <ChevronRight className="w-6 h-6" />
+                      <Zap className="w-4 h-4 text-amber-400" />
+                      <span>Quick 1v1 Bot</span>
                     </button>
                   </div>
                 </div>
 
-                {/* Support & Server Fuel Banner */}
-                <div className="md:col-span-12 bento-item bg-gradient-to-r from-amber-500/10 via-yellow-500/10 to-orange-500/10 border-yellow-500/30 relative overflow-hidden group">
-                  <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
-                    <div className="flex items-center gap-5 text-left">
-                      <div className="w-16 h-16 rounded-2xl bg-yellow-400/20 border border-yellow-400/40 flex items-center justify-center flex-shrink-0">
-                        <Heart className="w-8 h-8 text-yellow-400 fill-yellow-400 animate-pulse" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-[10px] font-black text-yellow-400 uppercase tracking-[0.25em]">Fuel High-Speed Servers</span>
-                          <span className="px-2 py-0.5 rounded-full bg-yellow-400/20 text-[9px] font-black text-yellow-300">100% Free App</span>
-                        </div>
-                        <h3 className="text-xl sm:text-2xl font-black uppercase text-white tracking-tight">Support Developer (Divye Lalwani)</h3>
-                        <p className="text-slate-400 text-xs font-bold max-w-xl">
-                          Auction Pitch is completely free with no intrusive ads. Tip a Chai or Coffee via UPI to keep servers fast for 20,000+ cricket fans!
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Quick Tip Amounts */}
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto justify-center lg:justify-end">
-                      {[
-                        { label: '₹20 Chai', amount: 20 },
-                        { label: '₹50 Coffee', amount: 50 },
-                        { label: '₹100 Fan', amount: 100 },
-                        { label: '₹250 Owner', amount: 250 },
-                      ].map((item) => (
-                        <button
-                          key={item.amount}
-                          onClick={() => {
-                            setSelectedTipAmount(item.amount);
-                            setShowSupportModal(true);
-                          }}
-                          className="px-4 py-2.5 rounded-xl bg-white/5 border border-yellow-400/30 hover:border-yellow-400 hover:bg-yellow-400/20 text-yellow-400 font-black text-xs uppercase tracking-wider transition-all hover:scale-105 active:scale-95"
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                      <button
-                        onClick={() => {
-                          setSelectedTipAmount(50);
-                          setShowSupportModal(true);
-                        }}
-                        className="px-6 py-3 rounded-xl bg-gradient-to-r from-yellow-400 to-amber-400 text-black font-black text-xs uppercase tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(245,158,11,0.3)] flex items-center gap-2"
-                      >
-                        <Wallet className="w-4 h-4" />
-                        Donate UPI
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* IPL Auction Knowledge & Guides Hub */}
-                <div className="md:col-span-12 bento-item glass-dark text-left">
-                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6">
-                    <div>
-                      <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-1">Cricket Knowledge & SEO Guides</span>
-                      <h3 className="text-2xl font-black uppercase text-white tracking-tight font-display">IPL Auction Strategy & Hub</h3>
-                    </div>
-                    <a
-                      href="/cricket-auction-hub"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        navigateTo('/cricket-auction-hub');
-                      }}
-                      className="px-4 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
-                    >
-                      <Layers className="w-3.5 h-3.5" />
-                      <span>Browse All {SEO_SLUGS.length} Pages Hub</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    <button
-                      onClick={() => setActiveGuide('how-it-works')}
-                      className="p-5 rounded-2xl bg-white/5 border border-white/10 hover:border-cyan-400/40 hover:bg-cyan-500/5 transition-all text-left group"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-cyan-400/10 flex items-center justify-center text-cyan-400 mb-3 group-hover:scale-110 transition-transform">
-                        <BookOpen className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight mb-1 group-hover:text-cyan-400 transition-colors">How IPL Mega Auction Works</h4>
-                      <p className="text-xs text-slate-400 line-clamp-2">Complete breakdown of marquee sets, bidding dynamics, RTM cards, and team purse management.</p>
-                      <span className="text-[10px] font-black text-cyan-400 uppercase tracking-wider mt-3 inline-flex items-center gap-1">Read Guide <ChevronRight className="w-3 h-3" /></span>
-                    </button>
-
-                    <button
-                      onClick={() => setActiveGuide('rules')}
-                      className="p-5 rounded-2xl bg-white/5 border border-white/10 hover:border-yellow-400/40 hover:bg-yellow-500/5 transition-all text-left group"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-yellow-400/10 flex items-center justify-center text-yellow-400 mb-3 group-hover:scale-110 transition-transform">
-                        <Shield className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight mb-1 group-hover:text-yellow-400 transition-colors">IPL Auction Rules & Budget Guide</h4>
-                      <p className="text-xs text-slate-400 line-clamp-2">Understand the ₹120 Crore salary cap, minimum squad limits (18-25), and overseas player restrictions.</p>
-                      <span className="text-[10px] font-black text-yellow-400 uppercase tracking-wider mt-3 inline-flex items-center gap-1">Read Rules <ChevronRight className="w-3 h-3" /></span>
-                    </button>
-
-                    <button
-                      onClick={() => setActiveGuide('friends')}
-                      className="p-5 rounded-2xl bg-white/5 border border-white/10 hover:border-purple-400/40 hover:bg-purple-500/5 transition-all text-left group"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-purple-400/10 flex items-center justify-center text-purple-400 mb-3 group-hover:scale-110 transition-transform">
-                        <Users className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight mb-1 group-hover:text-purple-400 transition-colors">Play Auction With Friends</h4>
-                      <p className="text-xs text-slate-400 line-clamp-2">How to host private rooms, invite friends with 6-letter room codes, and run mock battles.</p>
-                      <span className="text-[10px] font-black text-purple-400 uppercase tracking-wider mt-3 inline-flex items-center gap-1">Host Guide <ChevronRight className="w-3 h-3" /></span>
-                    </button>
-
-                    <button
-                      onClick={() => setActiveGuide('strategy')}
-                      className="p-5 rounded-2xl bg-white/5 border border-white/10 hover:border-green-400/40 hover:bg-green-500/5 transition-all text-left group"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-green-400/10 flex items-center justify-center text-green-400 mb-3 group-hover:scale-110 transition-transform">
-                        <TrendingUp className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight mb-1 group-hover:text-green-400 transition-colors">Cricket Manager Strategies</h4>
-                      <p className="text-xs text-slate-400 line-clamp-2">Pro bidding strategies: star inflation, bankroll preservation, and winning under-the-radar buys.</p>
-                      <span className="text-[10px] font-black text-green-400 uppercase tracking-wider mt-3 inline-flex items-center gap-1">Pro Tips <ChevronRight className="w-3 h-3" /></span>
-                    </button>
-
-                    <button
-                      onClick={() => setActiveGuide('about')}
-                      className="p-5 rounded-2xl bg-white/5 border border-white/10 hover:border-orange-400/40 hover:bg-orange-500/5 transition-all text-left group sm:col-span-2 lg:col-span-2"
-                    >
-                      <div className="w-10 h-10 rounded-xl bg-orange-400/10 flex items-center justify-center text-orange-400 mb-3 group-hover:scale-110 transition-transform">
-                        <UserIcon className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-sm font-black text-white uppercase tracking-tight mb-1 group-hover:text-orange-400 transition-colors">About the Creator: Divye Lalwani</h4>
-                      <p className="text-xs text-slate-400">Created by Divye Lalwani, an independent builder and cricket fan from New Delhi. Built with React & Firebase for cricket fans worldwide.</p>
-                      <span className="text-[10px] font-black text-orange-400 uppercase tracking-wider mt-3 inline-flex items-center gap-1">Learn More <ChevronRight className="w-3 h-3" /></span>
-                    </button>
-                  </div>
+                {/* 4. Best Buy & Most Expensive Buy */}
+                <div className="bento-item glass-dark">
+                  <BuyAchievementsSection
+                    bestBuy={user.bestBuy}
+                    mostExpensiveBuy={user.mostExpensiveBuy}
+                    compact
+                    onViewProfile={() => setCurrentView('profile')}
+                  />
                 </div>
               </div>
             )}
@@ -2202,7 +2061,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="mt-20 text-center pb-12 flex flex-col items-center gap-6">
+          {currentView === 'profile' && (
+          <div className="mt-14 text-center pb-12 flex flex-col items-center gap-6">
              <button 
                 onClick={() => {
                   setShowSupportModal(true);
@@ -2319,6 +2179,7 @@ export default function App() {
                 Support the developer
               </a>
           </div>
+          )}
         </div>
       ) : (
         <div className="h-[100dvh] flex flex-col overflow-hidden">
@@ -2337,7 +2198,10 @@ export default function App() {
               allPlayers={IPL_PLAYERS} 
               isMuted={isMuted}
               onToggleMute={() => setIsMuted(!isMuted)}
-              onQuit={() => setRoom(null)} 
+              onQuit={() => {
+                dbService.flushPendingUserWrites(user.uid).catch(() => {});
+                setRoom(null);
+              }} 
               onVoteTerminate={handleVoteTerminate}
 
             />
@@ -2351,7 +2215,7 @@ export default function App() {
                 onShowSupport={() => setShowSupportModal(true)}
                 onOpenMiniAuction={() => {
                   setRoom(null);
-                  setCurrentView('rooms');
+                  setCurrentView('play');
                   setOpenMiniSelectorSignal((n) => n + 1);
                 }}
               />

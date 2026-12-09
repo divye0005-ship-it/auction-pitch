@@ -20,7 +20,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, Room, TournamentEventDoc, UserProfile } from '../types';
-import { ADMIN_EMAILS, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import { ADMIN_EMAILS, AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import {
   eventService,
   formatEventStartLabel,
@@ -66,7 +66,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
   const [entryPrice, setEntryPrice] = useState<0 | 9>(0);
   const [customTitle, setCustomTitle] = useState<string>('IPL Mini Auction Live');
   const [titleTouched, setTitleTouched] = useState<boolean>(false);
-  const [prizeLabel, setPrizeLabel] = useState<string>('Champion Trophy');
+  const [prizeLabel, setPrizeLabel] = useState<string>(AUCTION_FORMAT_RULES.miniPrizeLabel);
   const [prizeTouched, setPrizeTouched] = useState<boolean>(false);
   const [scheduleDateTime, setScheduleDateTime] = useState<string>(() => defaultScheduleDateInput());
   const [pinOnRooms, setPinOnRooms] = useState<boolean>(true);
@@ -113,15 +113,26 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
 
   const handleAuctionTypeChange = (nextType: 'mini' | 'mega') => {
     setAuctionType(nextType);
+    const defaultPrice: 0 | 9 = nextType === 'mega' ? 9 : 0;
+    setEntryPrice(defaultPrice);
     if (!titleTouched) {
       setCustomTitle(nextType === 'mega' ? 'IPL Mega Auction 2026' : 'IPL Mini Auction 2026');
+    }
+    if (!prizeTouched) {
+      setPrizeLabel(
+        nextType === 'mega'
+          ? AUCTION_FORMAT_RULES.megaPrizeLabel
+          : AUCTION_FORMAT_RULES.miniPrizeLabel
+      );
     }
   };
 
   const handleEntryPriceChange = (nextPrice: 0 | 9) => {
     setEntryPrice(nextPrice);
     if (!prizeTouched) {
-      setPrizeLabel(nextPrice === 0 ? 'Champion Trophy' : MINI_AUCTION_CONFIG.prizeLabel);
+      setPrizeLabel(
+        nextPrice === 0 ? AUCTION_FORMAT_RULES.miniPrizeLabel : AUCTION_FORMAT_RULES.megaPrizeLabel
+      );
     }
   };
 
@@ -165,7 +176,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
       onNotify(
         `Scheduled "${created.title}" (${entryPrice === 0 ? 'FREE' : '₹9'}) for ${formatEventStartLabel(
           created.startTimeIso
-        )}${pinOnRooms ? ' and pinned on Rooms!' : '!'}`
+        )}${pinOnRooms ? ' and pinned on Play tab!' : '!'}`
       );
     } catch (err: any) {
       onNotify(err?.message || 'Failed to schedule IPL auction.');
@@ -191,7 +202,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
       setSelectedEventId(event.eventId);
       onNotify(
         `Launched "${event.title}" (${entryPrice === 0 ? 'FREE' : '₹9'}) LIVE!${
-          pinOnRooms ? ' Pinned at top of Rooms.' : ''
+          pinOnRooms ? ' Pinned on Play tab.' : ''
         }`
       );
       onLaunchedRoom(room);
@@ -261,8 +272,8 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
       setEvents((prev) => prev.map((item) => (item.eventId === updated.eventId ? updated : item)));
       onNotify(
         nextPinned
-          ? `Pinned "${ev.title}" to top of Rooms section.`
-          : `Unpinned "${ev.title}" from Rooms section.`
+          ? `Pinned "${ev.title}" to Play tab.`
+          : `Unpinned "${ev.title}" from Play tab.`
       );
     } catch (err: any) {
       onNotify(err?.message || 'Failed to toggle pin.');
@@ -359,7 +370,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             Launch any IPL Mini or Mega Auction anytime for <strong className="text-emerald-300">FREE</strong> or{' '}
-            <strong className="text-amber-300">₹9</strong>, schedule &amp; pin events on Rooms, or manage UPI claims on{' '}
+            <strong className="text-amber-300">₹9</strong>, schedule &amp; pin events on the Play tab, or manage UPI claims on{' '}
             <span className="font-mono text-amber-300">{MINI_AUCTION_CONFIG.upiId}</span>.
           </p>
         </div>
@@ -375,7 +386,17 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
         </button>
       </div>
 
-      {/* LAUNCH OR SCHEDULE IPL AUCTION (FREE ₹0 vs ₹9 TOGGLE + PIN TO ROOMS) */}
+      {/* Official Rules Banner */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-emerald-200 font-semibold">
+          {AUCTION_FORMAT_RULES.miniFull}
+        </div>
+        <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-400/25 text-amber-200 font-semibold">
+          {AUCTION_FORMAT_RULES.megaFull}
+        </div>
+      </div>
+
+      {/* LAUNCH OR SCHEDULE IPL AUCTION (FREE ₹0 vs ₹9 TOGGLE + PIN TO PLAY TAB) */}
       <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-cyan-500/12 via-[#0d1422] to-emerald-500/10 border border-cyan-400/35 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -384,7 +405,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
               <span>Launch Anytime or Schedule &amp; Pin IPL Auction</span>
             </div>
             <p className="text-[11px] text-slate-300 mt-0.5">
-              Toggle Free (₹0) or ₹9 entry, launch right now or pick a future date/time—scheduled auctions automatically pin at the top of Rooms.
+              Toggle Free (₹0) or ₹9 entry, launch right now or pick a future date/time—scheduled auctions pin directly on the Play tab.
             </p>
           </div>
         </div>
@@ -554,7 +575,7 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
                 onChange={(e) => setPinOnRooms(e.target.checked)}
                 className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
               />
-              <span>Pin on Rooms section</span>
+              <span>Pin on Play tab</span>
             </label>
 
             <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-200 cursor-pointer select-none">

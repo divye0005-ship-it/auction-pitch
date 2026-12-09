@@ -4,7 +4,7 @@ import { Room, Player, UserProfile, IplTeamCode } from '../types';
 import { Home, Share2, Wallet, Star, Check, Trophy, Gift, Ticket } from 'lucide-react';
 import AdUnit from './AdUnit';
 import { ADSENSE_SLOTS } from '../lib/adsense';
-import { IPL_TEAM_MAP } from '../data/iplTeams';
+import { AUCTION_FORMAT_RULES, IPL_TEAM_MAP } from '../data/iplTeams';
 import TeamLogo from './TeamLogo';
 
 interface ResultsScreenProps {
@@ -171,7 +171,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-amber-300 text-xs font-black uppercase tracking-widest mb-1">
                   <Gift className="w-4 h-4" />
-                  <span>Highest Score · {room.prizeLabel || 'Smartwatch'} Champion</span>
+                  <span>Highest Score · {room.prizeLabel || AUCTION_FORMAT_RULES.miniPrizeLabel} Champion</span>
                 </div>
                 <h3 className="text-2xl sm:text-3xl font-black font-display uppercase text-white">
                   {champion.displayName}
@@ -231,7 +231,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
                   </div>
                   <div className="flex flex-col items-end">
                     <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest">
-                      {idx === 0 && isTournament ? 'Smartwatch Lead' : 'Squad Score'}
+                      {idx === 0 && isTournament ? 'Champion Lead' : 'Squad Score'}
                     </span>
                     <span className="text-xl sm:text-2xl font-black font-mono text-cyan-400 tabular-nums">{p.totalScore}</span>
                   </div>
@@ -299,22 +299,22 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
           </div>
         </div>
 
-        {/* Normal Game -> IPL Mini Auction 2026 Promo Callout */}
+        {/* Normal Game -> Official IPL Mini & Mega Auction Rules Callout */}
         {!isTournament && onOpenMiniAuction && (
-          <div className="md:col-span-12 flex flex-col sm:flex-row items-center justify-between p-6 rounded-3xl bg-gradient-to-r from-cyan-500/15 via-blue-500/10 to-amber-500/15 border border-amber-400/35 gap-6">
+          <div className="md:col-span-12 flex flex-col sm:flex-row items-center justify-between p-6 rounded-3xl bg-gradient-to-r from-emerald-500/12 via-cyan-500/10 to-amber-500/15 border border-amber-400/35 gap-6">
             <div className="flex items-center gap-4 text-left">
               <div className="w-14 h-14 rounded-2xl bg-amber-400/20 border border-amber-400/30 flex items-center justify-center flex-shrink-0">
                 <Trophy className="w-7 h-7 text-amber-300" />
               </div>
-              <div>
-                <span className="text-[10px] font-black text-amber-300 uppercase tracking-widest block">
-                  12 Dec 2026 · 12:00 PM IST · Limited Deal <span className="line-through text-slate-500">₹49</span> ₹9
+              <div className="space-y-1">
+                <span className="text-[10px] font-black text-emerald-300 uppercase tracking-widest block">
+                  {AUCTION_FORMAT_RULES.miniShort}
                 </span>
                 <h4 className="text-base sm:text-lg font-black text-white uppercase tracking-tight">
-                  Ready for the Real IPL Mini Auction? Highest Score Wins a Smartwatch!
+                  Play Daily Free Mini Auctions &amp; ₹9 Mega Auctions!
                 </h4>
-                <p className="text-xs text-slate-300">
-                  All 10 IPL franchises · ₹125 Cr purse · 18–25 squad · Max 8 overseas · Only 1 slot left per team!
+                <p className="text-xs text-amber-200 font-semibold">
+                  {AUCTION_FORMAT_RULES.megaFull}
                 </p>
               </div>
             </div>
@@ -323,7 +323,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
               className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 text-black font-black uppercase text-xs tracking-widest hover:brightness-105 active:scale-95 transition-all flex items-center justify-center gap-2 flex-shrink-0 cursor-pointer"
             >
               <Ticket className="w-4 h-4" />
-              Book Franchise Pass · ₹9
+              View Official Auctions
             </button>
           </div>
         )}

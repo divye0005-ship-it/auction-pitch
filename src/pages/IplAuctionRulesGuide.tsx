@@ -76,6 +76,12 @@ export default function IplAuctionRulesGuide() {
             <li><strong>The Countdown Timer:</strong> Once a bid is placed, a countdown timer starts (usually 10-15 seconds). Any new bid resets the timer. If the timer hits zero, the player is sold.</li>
           </ul>
 
+          <h2 className="text-3xl font-bold text-white mt-12 mb-6 border-b border-slate-700 pb-2">Official Mini &amp; Mega Auction Rules</h2>
+          <ul className="list-disc pl-6 space-y-3 mt-4 text-slate-300">
+            <li><strong>IPL Mini Auction (FREE):</strong> Mini Auction is 100% FREE and organised by Admin every day. Pick your IPL franchise and compete live against other managers.</li>
+            <li><strong>IPL Mega Auction (₹9 Ticket):</strong> Mega Auction entry ticket is ₹9 — grab a chance to win exciting prizes like Smartwatch, Gaming Console, Cricket Bat, and more!</li>
+          </ul>
+
           <h2 className="text-3xl font-bold text-white mt-12 mb-6 border-b border-slate-700 pb-2">The Art of Purse Management</h2>
           <p>
             The single most common mistake made by beginners is blowing 50% of their purse on the first two marquee players. While it is tempting to secure Virat Kohli and Jasprit Bumrah in the first five minutes, it leaves you financially crippled for the remaining 90% of the draft.

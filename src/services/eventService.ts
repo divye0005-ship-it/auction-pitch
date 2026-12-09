@@ -20,15 +20,18 @@ import {
   TournamentEventDoc,
   UserProfile,
 } from '../types';
-import { IPL_TEAMS, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
+import { AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
 import { safeGetItem, safeJsonParse, safeSetItem } from '../lib/safeRuntime';
 import { dbService } from './dbService';
 
-const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v2';
-const EVENT_CACHE_TTL_MS = 45 * 1000; // 45s cache keeps viral visits quota-safe
+const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v4';
+const EVENT_CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute cache keeps reads ultra-low across tab switches
+const USER_BOOKINGS_CACHE_TTL_MS = 10 * 60 * 1000; // 10-minute cache per user
 
 let memoryEventsCache: { data: TournamentEventDoc[]; fetchedAt: number } | null = null;
 let inFlightEventsFetch: Promise<TournamentEventDoc[]> | null = null;
+const userBookingsCache = new Map<string, { data: EventTicketSlot[]; fetchedAt: number }>();
+const inFlightUserBookings = new Map<string, Promise<EventTicketSlot[]>>();
 const inFlightAutoStarts = new Map<
   string,
   Promise<{ event: TournamentEventDoc; room: Room; startedByMe: boolean } | null>
@@ -68,15 +71,15 @@ export function buildDefaultMiniEventDoc(): TournamentEventDoc {
   return {
     eventId: MINI_AUCTION_CONFIG.eventId,
     title: MINI_AUCTION_CONFIG.title,
-    auctionType: 'mini',
+    auctionType: 'mega',
     isPinned: true,
     startTimeIso: MINI_AUCTION_CONFIG.startTimeIso,
     startTimeMs: new Date(MINI_AUCTION_CONFIG.startTimeIso).getTime(),
     status: 'booking_open',
     liveRoomId: null,
-    originalPrice: MINI_AUCTION_CONFIG.originalPrice,
-    dealPrice: MINI_AUCTION_CONFIG.dealPrice,
-    prizeLabel: MINI_AUCTION_CONFIG.prizeLabel,
+    originalPrice: MINI_AUCTION_CONFIG.megaOriginalPrice,
+    dealPrice: MINI_AUCTION_CONFIG.megaDealPrice,
+    prizeLabel: AUCTION_FORMAT_RULES.megaPrizeLabel,
     purseCrore: MINI_AUCTION_CONFIG.purseCrore,
     minSquadSize: MINI_AUCTION_CONFIG.minSquadSize,
     maxSquadSize: MINI_AUCTION_CONFIG.maxSquadSize,
@@ -89,17 +92,51 @@ export function buildDefaultMiniEventDoc(): TournamentEventDoc {
 
 function normalizeEventDoc(raw: Partial<TournamentEventDoc>, fallbackId?: string): TournamentEventDoc {
   const base = buildDefaultMiniEventDoc();
-  const dealPrice = raw.dealPrice === 0 ? 0 : 9;
+  const eventId = raw.eventId || fallbackId || base.eventId;
+  const isDefaultEvent = eventId === MINI_AUCTION_CONFIG.eventId;
+  const dealPrice: 0 | 9 =
+    raw.dealPrice === 0
+      ? 0
+      : raw.dealPrice === 9
+        ? 9
+        : isDefaultEvent || raw.auctionType === 'mega'
+          ? 9
+          : 0;
+  const isPaidTicket = dealPrice > 0;
+  const auctionType: 'mini' | 'mega' =
+    raw.auctionType === 'mega' || isPaidTicket ? 'mega' : 'mini';
+  const rawTitle = (raw.title || '').trim();
+  const title = isPaidTicket
+    ? !rawTitle || /mini\s*auction/i.test(rawTitle)
+      ? rawTitle
+        ? rawTitle.replace(/mini\s*auction/i, 'Mega Auction')
+        : 'IPL Mega Auction 2026'
+      : rawTitle
+    : rawTitle || (auctionType === 'mega' ? 'IPL Mega Auction 2026' : 'IPL Mini Auction 2026');
+  const rawPrize = (raw.prizeLabel || '').trim();
+  const prizeLabel =
+    auctionType === 'mega' || isPaidTicket
+      ? !rawPrize || /^smartwatch$/i.test(rawPrize)
+        ? AUCTION_FORMAT_RULES.megaPrizeLabel
+        : rawPrize
+      : rawPrize || AUCTION_FORMAT_RULES.miniPrizeLabel;
   const startTimeIso = raw.startTimeIso || base.startTimeIso;
   const normalized: TournamentEventDoc = {
     ...base,
     ...raw,
-    eventId: raw.eventId || fallbackId || base.eventId,
-    auctionType: raw.auctionType === 'mega' ? 'mega' : 'mini',
+    eventId,
+    title,
+    auctionType,
     isPinned: raw.isPinned !== undefined ? raw.isPinned : true,
     startTimeIso,
     dealPrice,
-    originalPrice: raw.originalPrice !== undefined ? raw.originalPrice : dealPrice === 0 ? 0 : 49,
+    originalPrice:
+      raw.originalPrice !== undefined && (!isPaidTicket || raw.originalPrice > dealPrice)
+        ? raw.originalPrice
+        : dealPrice === 0
+          ? 0
+          : MINI_AUCTION_CONFIG.megaOriginalPrice,
+    prizeLabel,
     seats: {
       ...createEmptySeats(),
       ...(raw.seats || {}),
@@ -241,7 +278,12 @@ export function getTeamAvailability(
 
 function sortEventsForDisplay(list: TournamentEventDoc[]): TournamentEventDoc[] {
   return [...list].sort((a, b) => {
-    // Live events always come first
+    // Featured paid ₹9 / Mega Auctions always appear at the very top so they are always visible & highlighted
+    const aIsMega = a.auctionType === 'mega' || a.dealPrice > 0;
+    const bIsMega = b.auctionType === 'mega' || b.dealPrice > 0;
+    if (aIsMega && !bIsMega) return -1;
+    if (bIsMega && !aIsMega) return 1;
+    // Live events come before upcoming events within the same tier
     if (a.status === 'live' && b.status !== 'live') return -1;
     if (b.status === 'live' && a.status !== 'live') return 1;
     // Then upcoming scheduled events ordered by soonest start time
@@ -317,7 +359,7 @@ export const eventService = {
 
     inFlightEventsFetch = (async () => {
       try {
-        const snap = await getDocs(query(collection(db, 'events'), limit(25)));
+        const snap = await getDocs(query(collection(db, 'events'), limit(12)));
         const loaded: TournamentEventDoc[] = snap.docs.map((d) =>
           normalizeEventDoc(d.data() as Partial<TournamentEventDoc>, d.id)
         );
@@ -380,7 +422,9 @@ export const eventService = {
       (input.auctionType === 'mega' ? 'IPL Mega Auction 2026' : 'IPL Mini Auction 2026');
     const cleanPrize =
       input.prizeLabel.trim().slice(0, 80) ||
-      (input.dealPrice === 0 ? 'Champion Trophy' : MINI_AUCTION_CONFIG.prizeLabel);
+      (input.dealPrice === 0
+        ? AUCTION_FORMAT_RULES.miniPrizeLabel
+        : AUCTION_FORMAT_RULES.megaPrizeLabel);
 
     const shortRand = Math.random().toString(36).substring(2, 6);
     const eventId = `ipl-${input.auctionType}-${Date.now().toString(36)}-${shortRand}`;
@@ -396,7 +440,7 @@ export const eventService = {
       startTimeMs: Number.isNaN(startMs) ? now : startMs,
       status: 'booking_open',
       liveRoomId: null,
-      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.megaOriginalPrice,
       dealPrice: input.dealPrice,
       prizeLabel: cleanPrize,
       purseCrore: input.purseCrore || MINI_AUCTION_CONFIG.purseCrore,
@@ -527,7 +571,7 @@ export const eventService = {
       startTimeMs: now,
       status: 'live',
       liveRoomId: roomId,
-      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      originalPrice: input.dealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.megaOriginalPrice,
       dealPrice: input.dealPrice,
       prizeLabel: cleanPrize,
       purseCrore,
@@ -570,7 +614,7 @@ export const eventService = {
       startTimeIso: nextStartIso,
       startTimeMs: Number.isNaN(nextStartMs) ? Date.now() : nextStartMs,
       dealPrice: nextDealPrice,
-      originalPrice: nextDealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.originalPrice,
+      originalPrice: nextDealPrice === 0 ? 0 : MINI_AUCTION_CONFIG.megaOriginalPrice,
       updatedAt: Date.now(),
     };
     await setDoc(doc(db, 'events', eventId), updated);
@@ -759,6 +803,7 @@ export const eventService = {
       }
     }
 
+    userBookingsCache.delete(user.uid);
     upsertEventInCache(result.event);
     return result;
   },
@@ -1021,20 +1066,39 @@ export const eventService = {
   },
 
   /**
-   * Fetches the current user's own booking history (so rejected users see why they were rejected).
+   * Fetches the current user's own booking history (cached 10 minutes + deduplicated to save reads).
    */
-  async getUserBookings(uid: string): Promise<EventTicketSlot[]> {
+  async getUserBookings(uid: string, forceRefresh = false): Promise<EventTicketSlot[]> {
     if (!uid) return [];
-    try {
-      const snap = await getDocs(
-        query(collection(db, 'eventBookings'), where('userId', '==', uid), limit(25))
-      );
-      return snap.docs
-        .map((d) => d.data() as EventTicketSlot)
-        .sort((a, b) => (b.claimedAt || 0) - (a.claimedAt || 0));
-    } catch {
-      return [];
+    const now = Date.now();
+    const cached = userBookingsCache.get(uid);
+    if (!forceRefresh && cached && now - cached.fetchedAt < USER_BOOKINGS_CACHE_TTL_MS) {
+      return cached.data;
     }
+
+    if (!forceRefresh && inFlightUserBookings.has(uid)) {
+      return inFlightUserBookings.get(uid)!;
+    }
+
+    const fetchPromise = (async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'eventBookings'), where('userId', '==', uid), limit(10))
+        );
+        const list = snap.docs
+          .map((d) => d.data() as EventTicketSlot)
+          .sort((a, b) => (b.claimedAt || 0) - (a.claimedAt || 0));
+        userBookingsCache.set(uid, { data: list, fetchedAt: Date.now() });
+        return list;
+      } catch {
+        return cached?.data || [];
+      } finally {
+        inFlightUserBookings.delete(uid);
+      }
+    })();
+
+    inFlightUserBookings.set(uid, fetchPromise);
+    return fetchPromise;
   },
 
   /**

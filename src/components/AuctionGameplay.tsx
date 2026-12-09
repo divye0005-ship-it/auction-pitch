@@ -64,15 +64,21 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     return map;
   }, [allPlayers]);
 
+  const fallbackCompleteTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   // Reset isEnding, soldStatus and clear pending bot bids when player changes
   useEffect(() => {
     currentPlayerIdRef.current = room.currentPlayerId;
     isEndingRef.current = false;
     setIsEnding(false);
     setSoldStatus(null);
-    // Clear pending bot timeouts when player changes
+    // Clear pending bot timeouts & fallback completion timers when player changes
     botTimeoutsRef.current.forEach(t => clearTimeout(t));
     botTimeoutsRef.current = [];
+    if (fallbackCompleteTimeoutRef.current) {
+      clearTimeout(fallbackCompleteTimeoutRef.current);
+      fallbackCompleteTimeoutRef.current = null;
+    }
   }, [room.currentPlayerId]);
 
   useEffect(() => {
@@ -87,15 +93,25 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     if (typeof window !== 'undefined' && window.speechSynthesis && window.speechSynthesis.onvoiceschanged !== undefined) {
       window.speechSynthesis.onvoiceschanged = loadVoices;
     }
+    const handleVisibilityFlush = () => {
+      if (document.hidden) {
+        dbService.flushPendingUserWrites(user.uid).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityFlush);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityFlush);
       if (bidNoticeTimeoutRef.current) clearTimeout(bidNoticeTimeoutRef.current);
+      if (fallbackCompleteTimeoutRef.current) clearTimeout(fallbackCompleteTimeoutRef.current);
       botTimeoutsRef.current.forEach(t => clearTimeout(t));
       botTimeoutsRef.current = [];
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
+      // Flush batched winnings & buy achievements cleanly once on exit
+      dbService.flushPendingUserWrites(user.uid).catch(() => {});
     };
-  }, []);
+  }, [user.uid]);
 
   const playersArr = React.useMemo(() => Object.values(room.players || {}) as any[], [room.players]);
   const isTournament = Boolean(room.isTournament);
@@ -331,9 +347,12 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       });
       speak(`${currentPlayer.name} sold to ${buyerName} for ${endingBidAmount >= 100 ? (endingBidAmount/100).toFixed(2) + ' Crore' : endingBidAmount + ' Lakhs'}!`);
 
-      // Record personal Best Buy & Most Expensive Buy achievements when this user wins the player
+      // Record personal Best Buy & Most Expensive Buy achievements + batched winnings when this user wins the player
       if (endingBidderId === myEntityId && !isSpectatorHost) {
         dbService.recordUserBuyAchievement(user.uid, currentPlayer, endingBidAmount);
+        if (room.hostId !== user.uid) {
+          dbService.updateUserWinnings(user.uid, endingPlayerScore);
+        }
       }
     } else {
       setSoldStatus({
@@ -343,18 +362,38 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       speak(`${currentPlayer.name} remained unsold!`);
     }
 
-    try {
-      // Call direct completion method with zero document reads!
-      await dbService.completeAuction(
-        room.roomId, 
-        endingPlayerId, 
-        endingPlayerScore, 
-        endingBidderId, 
-        endingBidAmount, 
-        Boolean(buyer?.isBot)
-      );
-    } catch (error) {
-      console.error("Failed to complete auction:", error);
+    const runComplete = async () => {
+      try {
+        await dbService.completeAuction(
+          room.roomId,
+          endingPlayerId,
+          endingPlayerScore,
+          endingBidderId,
+          endingBidAmount,
+          Boolean(buyer?.isBot)
+        );
+      } catch (error) {
+        console.error("Failed to complete auction:", error);
+      }
+    };
+
+    const isLocalEngine = room.roomId.startsWith('solo_') || room.roomId.startsWith('local_');
+    const isHost = room.hostId === user.uid;
+
+    // QUOTA FIX: Only the room host writes completeAuction immediately!
+    // Prevents N simultaneous writes & N*N snapshot broadcasts in multiplayer rooms.
+    if (isLocalEngine || isHost) {
+      await runComplete();
+    } else {
+      // Non-host failover: only fire after 2.5s if host disconnected and player lot is still stuck
+      if (fallbackCompleteTimeoutRef.current) {
+        clearTimeout(fallbackCompleteTimeoutRef.current);
+      }
+      fallbackCompleteTimeoutRef.current = setTimeout(() => {
+        if (currentPlayerIdRef.current === endingPlayerId) {
+          runComplete();
+        }
+      }, 2500);
     }
   };
 
@@ -533,9 +572,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         for (const bot of botPlayers) {
           const botEntityId = (isTournament && bot.teamCode) ? bot.teamCode : bot.uid;
           const botBidCount = botBidsCountRef.current[botEntityId] || 0;
-          // In multiplayer, throttle to 4 bids per round to save Firestore writes.
+          // In multiplayer, throttle to 3 bids per round to protect Firestore write quota.
           // In solo mode, bots have 0 database footprint so they can bid naturally.
-          if (!isSolo && botBidCount >= 4) continue;
+          if (!isSolo && botBidCount >= 3) continue;
 
           const botPurse = roomPursesRef.current[botEntityId] || 0;
           const botSquad = roomSquadsRef.current[botEntityId] || [];

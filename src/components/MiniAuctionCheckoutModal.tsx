@@ -14,7 +14,7 @@ import {
   Gift,
 } from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
-import { IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import { AUCTION_FORMAT_RULES, IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import { eventService, formatEventStartLabel } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 
@@ -81,7 +81,7 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
   const team = IPL_TEAM_MAP[teamCode];
   const isFreeEvent = eventDoc.dealPrice === 0;
   const dealPrice = eventDoc.dealPrice ?? MINI_AUCTION_CONFIG.dealPrice;
-  const originalPrice = eventDoc.originalPrice ?? (isFreeEvent ? 0 : MINI_AUCTION_CONFIG.originalPrice);
+  const originalPrice = eventDoc.originalPrice ?? (isFreeEvent ? 0 : MINI_AUCTION_CONFIG.megaOriginalPrice);
   const dateLabel = formatEventStartLabel(eventDoc.startTimeIso);
 
   const isAndroid =
@@ -231,6 +231,18 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
                 ₹{eventDoc.purseCrore} Cr Purse · {eventDoc.minSquadSize}–{eventDoc.maxSquadSize} Players · Max {eventDoc.maxOverseas} OS
               </p>
             </div>
+          </div>
+
+          <div
+            className={`px-3.5 py-2.5 rounded-xl border text-[11px] font-semibold leading-relaxed ${
+              isFreeEvent
+                ? 'bg-emerald-500/10 border-emerald-400/25 text-emerald-200'
+                : 'bg-amber-500/10 border-amber-400/25 text-amber-200'
+            }`}
+          >
+            {eventDoc.auctionType === 'mega' || !isFreeEvent
+              ? AUCTION_FORMAT_RULES.megaFull
+              : AUCTION_FORMAT_RULES.miniFull}
           </div>
 
           {isFreeEvent ? (

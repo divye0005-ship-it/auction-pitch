@@ -29,7 +29,13 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
   const previewTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
+  const isLocalRoomId = roomId.startsWith('solo_') || roomId.startsWith('local_');
+
   useEffect(() => {
+    // Save Firestore reads & real-time push quota: only attach cloud chat listener when user opens Chat
+    if (!isLocalRoomId && !isOpen) {
+      return;
+    }
     prevCountRef.current = 0;
     const unsubscribe = dbService.subscribeToMessages(roomId, (msgs) => {
       const lastMsg = msgs[msgs.length - 1];
@@ -52,7 +58,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
       reactionTimeoutsRef.current.forEach(clearTimeout);
       reactionTimeoutsRef.current = [];
     };
-  }, [roomId]);
+  }, [roomId, isOpen, isLocalRoomId]);
 
   useEffect(() => {
     if (scrollRef.current) {

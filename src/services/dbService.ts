@@ -84,10 +84,22 @@ let inFlightPublicRooms: Promise<Room[]> | null = null;
 const roomDocCache = new Map<string, { data: Room; timestamp: number }>();
 const rankCache = new Map<string, { rank: number; winnings: number; timestamp: number }>();
 
+// Batched user profile write buffer: collapses 20-30 per-player buys into 1 single Firestore write!
+const pendingUserWrites = new Map<
+  string,
+  {
+    winningsDelta: number;
+    bestBuy?: BuyAchievement;
+    mostExpensiveBuy?: BuyAchievement;
+    timerId?: ReturnType<typeof setTimeout>;
+  }
+>();
+
 // -------------------------------------------------------------
 // INACTIVE ROOM CLEANUP HELPERS (Auto-delete after 1 hour)
 // -------------------------------------------------------------
 export const INACTIVE_ROOM_TTL_MS = 60 * 60 * 1000; // 1 hour
+const INACTIVE_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000; // Run cloud sweep at most once per 6 hrs (admin only)
 const INACTIVE_CLEANUP_STORAGE_KEY = 'ipl_last_inactive_rooms_cleanup';
 let inFlightInactiveCleanup: Promise<number> | null = null;
 
@@ -365,7 +377,42 @@ export const dbService = {
     }
   },
 
+  async flushPendingUserWrites(uid?: string): Promise<void> {
+    const targetUids = uid ? [uid] : Array.from(pendingUserWrites.keys());
+    for (const id of targetUids) {
+      const entry = pendingUserWrites.get(id);
+      if (!entry) continue;
+      if (entry.timerId) {
+        clearTimeout(entry.timerId);
+      }
+      pendingUserWrites.delete(id);
+
+      const hasWinnings = entry.winningsDelta > 0;
+      const hasBest = Boolean(entry.bestBuy);
+      const hasExpensive = Boolean(entry.mostExpensiveBuy);
+      if (!hasWinnings && !hasBest && !hasExpensive) continue;
+      if (isCircuitBreakerActive()) continue;
+
+      const payload: Record<string, any> = {};
+      if (hasWinnings) payload.totalWinnings = increment(entry.winningsDelta);
+      if (entry.bestBuy) payload.bestBuy = entry.bestBuy;
+      if (entry.mostExpensiveBuy) payload.mostExpensiveBuy = entry.mostExpensiveBuy;
+
+      try {
+        await updateDoc(doc(db, 'users', id), payload);
+      } catch (error: any) {
+        const msg = String(error?.message || error);
+        if (msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
+          tripCircuitBreaker();
+        } else {
+          console.warn('Batched user stats flush warning:', error);
+        }
+      }
+    }
+  },
+
   async updateUserWinnings(uid: string, score: number): Promise<void> {
+    if (!uid || !score) return;
     try {
       const cached = profileCache.get(uid);
       if (cached) {
@@ -379,15 +426,15 @@ export const dbService = {
       }
       if (isCircuitBreakerActive()) return;
 
-      await updateDoc(doc(db, 'users', uid), {
-        totalWinnings: increment(score)
-      });
+      // Batch winnings in memory and flush once every 45s or on match finish/exit (saves 95% of user writes!)
+      const existing = pendingUserWrites.get(uid) || { winningsDelta: 0 };
+      existing.winningsDelta += score;
+      if (existing.timerId) clearTimeout(existing.timerId);
+      existing.timerId = setTimeout(() => {
+        this.flushPendingUserWrites(uid).catch(() => {});
+      }, 45000);
+      pendingUserWrites.set(uid, existing);
     } catch (error: any) {
-      const msg = String(error?.message || error);
-      if (msg.includes('Quota') || msg.includes('RESOURCE_EXHAUSTED')) {
-        tripCircuitBreaker();
-        return;
-      }
       console.warn("Update user winnings warning:", error);
     }
   },
@@ -487,10 +534,16 @@ export const dbService = {
         );
       }
 
+      // Coalesce with winnings buffer so rapid record-breaking buys merge into 1 single write!
       if (!isCircuitBreakerActive()) {
-        await updateDoc(doc(db, 'users', uid), patch as any).catch((err) => {
-          console.warn('Could not persist buy achievement to Firestore:', err);
-        });
+        const existing = pendingUserWrites.get(uid) || { winningsDelta: 0 };
+        if (patch.bestBuy) existing.bestBuy = patch.bestBuy;
+        if (patch.mostExpensiveBuy) existing.mostExpensiveBuy = patch.mostExpensiveBuy;
+        if (existing.timerId) clearTimeout(existing.timerId);
+        existing.timerId = setTimeout(() => {
+          this.flushPendingUserWrites(uid).catch(() => {});
+        }, 30000);
+        pendingUserWrites.set(uid, existing);
       }
 
       return patch;
@@ -772,7 +825,7 @@ export const dbService = {
       return local;
     }
     const cached = roomDocCache.get(roomId);
-    if (cached && now - cached.timestamp < 15000) {
+    if (cached && now - cached.timestamp < 30000) {
       if (isRoomInactive(cached.data, now)) {
         roomDocCache.delete(roomId);
       } else {
@@ -1018,8 +1071,8 @@ export const dbService = {
 
   async getPublicRooms(forceRefresh = false): Promise<Room[]> {
     const now = Date.now();
-    // Cache for 2 minutes to prevent spamming Firestore
-    if (!forceRefresh && cachedPublicRooms && now - lastPublicRoomsFetch < 2 * 60 * 1000) {
+    // Cache for 3 minutes to preserve read quota
+    if (!forceRefresh && cachedPublicRooms && now - lastPublicRoomsFetch < 3 * 60 * 1000) {
       return cachedPublicRooms.filter(r => !isRoomInactive(r, now));
     }
 
@@ -1215,31 +1268,22 @@ export const dbService = {
       // Direct write (0 document reads incurred!)
       await updateDoc(roomRef, updates);
 
+      // Batch winnings locally for the active user instead of writing to users/{uid} on every single player sold!
       if (bidderId && !isWinnerBot) {
         if (cached?.isTournament) {
           const coOwners = Object.values(cached.players || {}).filter(
             (p: any) => !p.isBot && p.teamCode === bidderId
           );
-          await Promise.allSettled(
-            coOwners.map((owner: any) =>
-              updateDoc(doc(db, 'users', owner.uid), {
-                totalWinnings: increment(score)
-              })
-            )
-          );
-        } else {
-          try {
-            const userRef = doc(db, 'users', bidderId);
-            await updateDoc(userRef, {
-              totalWinnings: increment(score)
-            });
-          } catch (err) {
-            console.warn("Failed to update user winnings:", err);
-          }
+          coOwners.forEach((owner: any) => {
+            if (owner.uid === auth.currentUser?.uid) {
+              this.updateUserWinnings(owner.uid, score).catch(() => {});
+            }
+          });
+        } else if (bidderId === auth.currentUser?.uid) {
+          this.updateUserWinnings(bidderId, score).catch(() => {});
         }
       }
     } catch (error: any) {
-      const msg = (error instanceof Error ? error.message : String(error)) || '';
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}/complete`);
     }
   },
@@ -1314,7 +1358,7 @@ export const dbService = {
     if (!options?.force && typeof window !== 'undefined') {
       try {
         const lastRun = parseInt(localStorage.getItem(INACTIVE_CLEANUP_STORAGE_KEY) || '0', 10);
-        if (lastRun && now - lastRun < INACTIVE_ROOM_TTL_MS) {
+        if (lastRun && now - lastRun < INACTIVE_CLEANUP_INTERVAL_MS) {
           return localCleaned;
         }
       } catch (e) {}
@@ -1336,12 +1380,12 @@ export const dbService = {
         const cutoffTimestamp = Timestamp.fromMillis(now - INACTIVE_ROOM_TTL_MS);
         const docsToDelete = new Map<string, { ref: any; room: Room }>();
 
-        // Query 1: Rooms explicitly tracked via lastActivityAt older than 1 hour
-        devLog("🔥 FIRESTORE READ TRIGGERED: [cleanupInactiveRooms] Querying rooms inactive >= 1 hr");
+        // Single bounded query (limit 10) instead of dual 20-doc sweeps to protect Firestore read quota
+        devLog("🔥 FIRESTORE READ TRIGGERED: [cleanupInactiveRooms] Querying up to 10 inactive rooms");
         const activityQuery = query(
           collection(db, 'rooms'),
           where('lastActivityAt', '<=', cutoffTimestamp),
-          limit(20)
+          limit(10)
         );
         const activitySnap = await getDocs(activityQuery);
         activitySnap.forEach((docSnap) => {
@@ -1350,24 +1394,6 @@ export const dbService = {
             docsToDelete.set(docSnap.id, { ref: docSnap.ref, room: roomData });
           }
         });
-
-        // Query 2: Fallback for legacy rooms without lastActivityAt (createdAt >= 1 hr ago)
-        if (docsToDelete.size < 20) {
-          const legacyQuery = query(
-            collection(db, 'rooms'),
-            where('createdAt', '<=', cutoffTimestamp),
-            limit(20)
-          );
-          const legacySnap = await getDocs(legacyQuery);
-          legacySnap.forEach((docSnap) => {
-            if (!docsToDelete.has(docSnap.id)) {
-              const roomData = docSnap.data() as Room;
-              if (isRoomInactive(roomData, now)) {
-                docsToDelete.set(docSnap.id, { ref: docSnap.ref, room: roomData });
-              }
-            }
-          });
-        }
 
         if (docsToDelete.size > 0) {
           const entries = Array.from(docsToDelete.entries());
