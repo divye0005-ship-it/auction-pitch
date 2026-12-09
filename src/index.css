@@ -17,7 +17,6 @@ html {
   background-color: #050505;
   overflow-x: clip;
   -webkit-text-size-adjust: 100%;
-  overscroll-behavior-y: none;
 }
 
 body {
@@ -25,7 +24,7 @@ body {
   background-color: #050505;
   color: white;
   overflow-x: clip;
-  overscroll-behavior-y: none;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -40,8 +39,6 @@ a,
 
 .scroll-smooth-container {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
 }
 
 .font-display {
@@ -129,7 +126,6 @@ a,
 
 .custom-scrollbar {
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
 }
 
 .custom-scrollbar::-webkit-scrollbar {

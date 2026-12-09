@@ -474,6 +474,8 @@ export default function App() {
   useEffect(() => {
     if (room?.roomId && ['waiting', 'active'].includes(room.status)) {
       safeSetItem('activeRoomId', room.roomId);
+    } else if (room?.status === 'finished') {
+      safeRemoveItem('activeRoomId');
     }
   }, [room?.roomId, room?.status]);
 
@@ -806,12 +808,46 @@ export default function App() {
   const handleVoteTerminate = async () => {
     if (!room || !user) return;
     const humanPlayers = (Object.values(room.players || {}) as any[]).filter(p => !p.isBot);
-    
-    if (humanPlayers.length === 1) {
-      // Solo play: terminate immediately
-      await dbService.terminateRoom(room.roomId);
+    const currentVotes = room.terminateVotes || [];
+    const isLocalOrSolo =
+      room.roomId.startsWith('solo_') ||
+      room.roomId.startsWith('local_') ||
+      humanPlayers.length <= 1;
+    const reachesUnanimous =
+      humanPlayers.length > 0 &&
+      (currentVotes.includes(user.uid)
+        ? currentVotes.length >= humanPlayers.length
+        : currentVotes.length + 1 >= humanPlayers.length);
+
+    if (isLocalOrSolo || reachesUnanimous) {
+      safeRemoveItem('activeRoomId');
+      dbService.flushPendingUserWrites(user.uid).catch(() => {});
+      // Immediately transition UI to finished results even if offline/slow network
+      setRoom((prev) =>
+        prev && prev.roomId === room.roomId
+          ? {
+              ...prev,
+              status: 'finished',
+              currentPlayerId: null,
+              currentBidderId: null,
+              currentBidAmount: 0,
+              timerEnd: null,
+              skipVotes: [],
+            }
+          : prev
+      );
+      try {
+        await dbService.terminateRoom(room.roomId);
+      } catch (err) {
+        console.warn('Terminate room sync fallback:', err);
+      }
     } else {
-      await dbService.voteToTerminate(room.roomId, user.uid);
+      try {
+        await dbService.voteToTerminate(room.roomId, user.uid);
+      } catch (err) {
+        console.error('Failed to submit terminate vote:', err);
+        showToast('Could not submit terminate vote. Please try again.');
+      }
     }
   };
 
@@ -820,10 +856,13 @@ export default function App() {
       const humanPlayers = (Object.values(room.players || {}) as any[]).filter(p => !p.isBot);
       const votes = room.terminateVotes || [];
       if (votes.length >= humanPlayers.length && humanPlayers.length > 0) {
-        dbService.terminateRoom(room.roomId);
+        const isLocal = room.roomId.startsWith('solo_') || room.roomId.startsWith('local_');
+        if (isLocal || room.hostId === user?.uid) {
+          dbService.terminateRoom(room.roomId).catch(() => {});
+        }
       }
     }
-  }, [room?.terminateVotes, room?.players, room?.status, room?.roomId]);
+  }, [room?.terminateVotes, room?.players, room?.status, room?.roomId, room?.hostId, user?.uid]);
 
   const routeFallback = (
     <div className="min-h-screen bg-[#07090e] flex items-center justify-center">
@@ -2182,7 +2221,7 @@ export default function App() {
           )}
         </div>
       ) : (
-        <div className="h-[100dvh] flex flex-col overflow-hidden">
+        <div className="min-h-[100dvh] flex flex-col">
           {room.status === 'waiting' ? (
             <RoomLobby 
               room={room} 
@@ -2211,9 +2250,21 @@ export default function App() {
                 room={room} 
                 user={user} 
                 allPlayers={IPL_PLAYERS} 
-                onHome={() => setRoom(null)}
+                onHome={() => {
+                  const finishedId = room.roomId;
+                  safeRemoveItem('activeRoomId');
+                  if (finishedId.startsWith('solo_') || finishedId.startsWith('local_')) {
+                    dbService.deleteRoom(finishedId).catch(() => {});
+                  }
+                  setRoom(null);
+                }}
                 onShowSupport={() => setShowSupportModal(true)}
                 onOpenMiniAuction={() => {
+                  const finishedId = room.roomId;
+                  safeRemoveItem('activeRoomId');
+                  if (finishedId.startsWith('solo_') || finishedId.startsWith('local_')) {
+                    dbService.deleteRoom(finishedId).catch(() => {});
+                  }
                   setRoom(null);
                   setCurrentView('play');
                   setOpenMiniSelectorSignal((n) => n + 1);

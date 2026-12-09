@@ -248,6 +248,14 @@ function notifyLocalMessages(roomId: string) {
   }
 }
 
+function discardLocalRoom(roomId: string) {
+  saveLocalRoom(roomId, null);
+  notifyLocalRoom(roomId);
+  localRoomListeners.delete(roomId);
+  localRoomMessages.delete(roomId);
+  localMessageListeners.delete(roomId);
+}
+
 export const dbService = {
   // Register a brand-new 100% local in-memory room (e.g. Solo 10-Team IPL Bot Test)
   registerLocalRoom(room: Room): Room {
@@ -701,10 +709,18 @@ export const dbService = {
 
   async terminateRoom(roomId: string): Promise<void> {
     if (isLocalRoom(roomId)) {
-      saveLocalRoom(roomId, null);
-      localRoomListeners.delete(roomId);
-      localRoomMessages.delete(roomId);
-      localMessageListeners.delete(roomId);
+      const r = getLocalRoom(roomId);
+      if (r) {
+        r.status = 'finished';
+        r.currentPlayerId = null;
+        r.currentBidderId = null;
+        r.currentBidAmount = 0;
+        r.timerEnd = null;
+        r.skipVotes = [];
+        r.lastActivityAt = Date.now();
+        saveLocalRoom(roomId, r);
+        notifyLocalRoom(roomId);
+      }
       return;
     }
     try {
@@ -714,6 +730,11 @@ export const dbService = {
       }
       await updateDoc(doc(db, 'rooms', roomId), {
         status: 'finished',
+        currentPlayerId: null,
+        currentBidderId: null,
+        currentBidAmount: 0,
+        timerEnd: null,
+        skipVotes: [],
         lastActivityAt: serverTimestamp()
       });
     } catch (error) {
@@ -723,7 +744,7 @@ export const dbService = {
 
   async voteToTerminate(roomId: string, userId: string): Promise<void> {
     if (isLocalRoom(roomId)) {
-      this.terminateRoom(roomId);
+      await this.terminateRoom(roomId);
       return;
     }
     try {
@@ -908,6 +929,10 @@ export const dbService = {
     if (isLocalRoom(roomId)) {
       const r = getLocalRoom(roomId);
       if (r) {
+        // Never allow late next-player timers to mutate an already finished room
+        if (r.status === 'finished' && updates.status !== 'finished') {
+          return;
+        }
         for (const key of Object.keys(updates)) {
           if (key.includes('.')) {
             const parts = key.split('.');
@@ -961,7 +986,7 @@ export const dbService = {
 
   async leaveRoom(roomId: string, userId: string): Promise<void> {
     if (isLocalRoom(roomId)) {
-      this.terminateRoom(roomId);
+      discardLocalRoom(roomId);
       return;
     }
     try {
@@ -982,7 +1007,7 @@ export const dbService = {
     if (isLocalRoom(roomId)) {
       const r = getLocalRoom(roomId);
       if (!r) throw new Error('Room not found');
-      if (!r.currentPlayerId) throw new Error('No player being auctioned');
+      if (r.status !== 'active' || !r.currentPlayerId) throw new Error('No player being auctioned');
       const now = Date.now();
       if (r.timerEnd && now >= r.timerEnd) {
         throw new Error('Auction already ended');
@@ -1201,7 +1226,7 @@ export const dbService = {
   async completeAuction(roomId: string, playerId: string, score: number, winnerId?: string | null, bidAmount?: number, isBot?: boolean): Promise<void> {
     if (isLocalRoom(roomId)) {
       const r = getLocalRoom(roomId);
-      if (r && r.currentPlayerId === playerId) {
+      if (r && r.status === 'active' && r.currentPlayerId === playerId) {
         const bidderId = winnerId !== undefined ? winnerId : r.currentBidderId;
         const finalBidAmount = bidAmount !== undefined ? bidAmount : (r.currentBidAmount || 0);
         
@@ -1443,7 +1468,7 @@ export const dbService = {
 
   async deleteRoom(roomId: string): Promise<void> {
     if (isLocalRoom(roomId)) {
-      this.terminateRoom(roomId);
+      discardLocalRoom(roomId);
       return;
     }
     try {

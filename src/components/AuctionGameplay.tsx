@@ -4,6 +4,7 @@ import { Room, Player, UserProfile, IplTeamCode } from '../types';
 import { dbService } from '../services/dbService';
 import AuctionCard, { SoldStatus } from './AuctionCard';
 import { getNextBidAmount } from '../lib/auctionUtils';
+import { buildPlayerBotPlan, BotBidPlanEntry } from '../lib/botBiddingAi';
 import { IPL_TEAM_MAP } from '../data/iplTeams';
 import { getPlayerFallbackAvatar } from '../services/playerData';
 import TeamLogo from './TeamLogo';
@@ -530,14 +531,19 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const roomSquadsRef = React.useRef(room.squads);
   const botPlayersRef = React.useRef<any[]>([]);
   const botBidsCountRef = React.useRef<Record<string, number>>({});
+  const botLotPlanRef = React.useRef<{ playerId: string | null; entries: Map<string, BotBidPlanEntry> }>({
+    playerId: null,
+    entries: new Map(),
+  });
 
   useEffect(() => {
     botPlayersRef.current = playersArr.filter(p => p.isBot);
   }, [playersArr]);
 
   useEffect(() => {
-    // Reset bot bid quota whenever a new player is up
+    // Reset bot bid quota & rebuild per-lot selective franchise bidding plan when a new player enters
     botBidsCountRef.current = {};
+    botLotPlanRef.current = { playerId: null, entries: new Map() };
   }, [currentPlayer?.playerId]);
 
   useEffect(() => {
@@ -548,10 +554,16 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     roomSquadsRef.current = room.squads;
   }, [timeLeft, currentBid, currentBidderId, room.purses, room.squads]);
 
-  // Dynamic Bot AI: Responsive and competitive for solo practice, quota-safe in multiplayer
+  // Selective, Budget-Aware IPL Franchise AI:
+  // Only 0–4 genuinely interested franchises compete per player lot and every team strictly reserves
+  // purse to build at least a Min-18 player squad with balanced roles & overseas discipline.
   useEffect(() => {
     if (room.hostId === user.uid && room.status === 'active' && currentPlayer) {
-      const isSolo = room.roomId.startsWith('solo_') || room.roomId.startsWith('local_') || playersArr.filter(p => !p.isBot).length <= 1;
+      const isSolo =
+        room.roomId.startsWith('solo_') ||
+        room.roomId.startsWith('local_') ||
+        playersArr.filter(p => !p.isBot).length <= 1;
+
       const botInterval = setInterval(() => {
         const botPlayers = botPlayersRef.current;
         if (!botPlayers || botPlayers.length === 0) return;
@@ -565,96 +577,112 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         const latestTimerEnd = roomTimerEndRef.current;
         if (latestTimerEnd && Date.now() >= latestTimerEnd) return;
 
-        // Candidate selection: Find the bot with the highest bidding motivation
-        let bestCandidate: { bot: any; entityId: string; nextBid: number; probability: number; delay: number } | null = null;
-        const isOverseasPlayer = Boolean(currentPlayer.country && currentPlayer.country !== 'India');
-
-        for (const bot of botPlayers) {
-          const botEntityId = (isTournament && bot.teamCode) ? bot.teamCode : bot.uid;
-          const botBidCount = botBidsCountRef.current[botEntityId] || 0;
-          // In multiplayer, throttle to 3 bids per round to protect Firestore write quota.
-          // In solo mode, bots have 0 database footprint so they can bid naturally.
-          if (!isSolo && botBidCount >= 3) continue;
-
-          const botPurse = roomPursesRef.current[botEntityId] || 0;
-          const botSquad = roomSquadsRef.current[botEntityId] || [];
-
-          // Respect Max 8 Overseas rule in tournament rooms
-          if (maxOverseas > 0 && isOverseasPlayer) {
-            const botOverseasCount = botSquad.reduce((acc: number, id: string) => {
-              const pl = playerMap.get(id);
-              return acc + (pl && pl.country && pl.country !== 'India' ? 1 : 0);
-            }, 0);
-            if (botOverseasCount >= maxOverseas) continue;
-          }
-          
-          const botHash = botEntityId.split('').reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
-          const isAggressive = botHash % 3 === 0;
-          const isConservative = botHash % 3 === 1;
-          
-          // Realistic Valuation based on IPL auction dynamics (auctionScore ranges 700 - 1000)
-          const scoreRatio = Math.max(0, Math.min(1, (currentPlayer.auctionScore - 700) / 300));
-          // Elite stars (950+): up to 18-24 Cr; Mid-tier: 6-12 Cr; Emerging: base price to 4 Cr
-          let baseValuation = currentPlayer.basePrice + Math.round(scoreRatio * 1800);
-          if (isAggressive) baseValuation = Math.round(baseValuation * 1.2);
-          if (isConservative) baseValuation = Math.round(baseValuation * 0.85);
-
-          const playersNeeded = Math.max(1, (minSquadSize || 18) - botSquad.length);
-          const avgBudgetPerPlayer = botPurse / playersNeeded;
-          if (cBid > avgBudgetPerPlayer * 1.5 && currentPlayer.auctionScore < 850) {
-            baseValuation = Math.round(baseValuation * 0.7);
-          }
-
-          const squadRoles = botSquad.map((id: string) => playerMap.get(id)?.role).filter(Boolean);
-          const roleCount = squadRoles.filter((r: any) => r === currentPlayer.role).length;
-          if (roleCount === 0) baseValuation = Math.round(baseValuation * 1.25); 
-          else if (roleCount >= 4) baseValuation = Math.round(baseValuation * 0.4);
-          else if (roleCount >= 2) baseValuation = Math.round(baseValuation * 0.75);
-
-          const valuation = Math.max(currentPlayer.basePrice, baseValuation);
-          const nextBid = getNextBidAmount(cBid, currentPlayer.basePrice);
-
-          if (botSquad.length < maxSquadSize && cBidderId !== botEntityId && cBid < valuation && nextBid <= valuation && botPurse >= nextBid) {
-            const valuationGap = (valuation - cBid) / valuation;
-            const timeUrgency = tLeft <= 2 ? 0.95 : tLeft <= 5 ? 0.85 : 0.6;
-            let bidProbability = Math.max(timeUrgency * 0.4, valuationGap * 0.8);
-            if (!isSolo && Math.random() > 0.7) bidProbability *= 0.5;
-
-            if (!bestCandidate || bidProbability > bestCandidate.probability) {
-              bestCandidate = {
-                bot,
-                entityId: botEntityId,
-                nextBid,
-                probability: bidProbability,
-                delay: isSolo ? 150 + (botHash % 4) * 120 : 250 + (botHash % 5) * 180
-              };
-            }
-          }
+        // Lazily compute the selective bidding plan once per player lot
+        if (botLotPlanRef.current.playerId !== currentPlayer.playerId) {
+          botLotPlanRef.current = {
+            playerId: currentPlayer.playerId,
+            entries: buildPlayerBotPlan({
+              player: currentPlayer,
+              botPlayers,
+              isTournament,
+              purses: roomPursesRef.current || {},
+              squads: roomSquadsRef.current || {},
+              playerMap,
+              minSquadSize,
+              maxSquadSize,
+              maxOverseas,
+              defaultPurse: room.purseLimit || 12500,
+            }),
+          };
         }
 
-        if (bestCandidate && Math.random() < bestCandidate.probability) {
-          const { entityId, nextBid, delay } = bestCandidate;
+        const planEntries = botLotPlanRef.current.entries;
+        if (planEntries.size === 0) return;
+
+        const nextBid = getNextBidAmount(cBid, currentPlayer.basePrice);
+        const targetMinSquad = minSquadSize > 0 ? minSquadSize : 12;
+
+        // Evaluate only the pre-selected interested franchises for this lot
+        const willingCandidates: {
+          entityId: string;
+          nextBid: number;
+          headroom: number;
+          probability: number;
+          delay: number;
+        }[] = [];
+
+        planEntries.forEach((entry, entityId) => {
+          if (cBidderId === entityId) return;
+
+          const botBidCount = botBidsCountRef.current[entityId] || 0;
+          // In multiplayer, throttle writes per round to protect Firestore quota
+          if (!isSolo && botBidCount >= 3) return;
+
+          const botPurse = roomPursesRef.current[entityId] ?? (room.purseLimit || 12500);
+          const botSquad = roomSquadsRef.current[entityId] || [];
+
+          // Real-time guard: never break squad limit or Min-18 ₹50L/slot reserve
+          if (botSquad.length >= maxSquadSize) return;
+          const remainingAfterBuy = Math.max(0, targetMinSquad - (botSquad.length + 1));
+          const hardReserve = remainingAfterBuy * 50;
+          if (botPurse - nextBid < hardReserve) return;
+
+          // Respect this franchise's realistic max price for this player — drop out cleanly once exceeded!
+          if (nextBid > entry.maxCap) return;
+
+          const headroom = (entry.maxCap - cBid) / Math.max(50, entry.maxCap);
+          const urgency = tLeft <= 2 ? 0.96 : tLeft <= 4 ? 0.85 : cBid === 0 ? 0.72 : 0.64;
+          let probability = Math.min(0.96, Math.max(0.38, urgency * (0.55 + headroom * 0.55)));
+          if (!isSolo && Math.random() > 0.72) probability *= 0.55;
+
+          const jitter = Math.round((1 - entry.aggressiveness) * 260);
+          willingCandidates.push({
+            entityId,
+            nextBid,
+            headroom,
+            probability,
+            delay: isSolo ? 180 + jitter : 260 + jitter,
+          });
+        });
+
+        if (willingCandidates.length === 0) return;
+
+        // Pick among willing suitors weighted toward higher remaining headroom (natural back-and-forth duel)
+        willingCandidates.sort(
+          (a, b) => b.headroom + Math.random() * 0.22 - (a.headroom + Math.random() * 0.22)
+        );
+        const chosen = willingCandidates[0];
+
+        if (chosen && Math.random() < chosen.probability) {
+          const { entityId, delay } = chosen;
           const timeUntilEnd = (roomTimerEndRef.current || 0) - Date.now();
           if (timeUntilEnd <= 400 || delay >= timeUntilEnd) return;
 
           const timerId = setTimeout(() => {
             const freshTimerEnd = roomTimerEndRef.current;
+            const freshPurse = roomPursesRef.current[entityId] ?? (room.purseLimit || 12500);
+            const freshSquad = roomSquadsRef.current[entityId] || [];
+            const freshHardReserve = Math.max(0, targetMinSquad - (freshSquad.length + 1)) * 50;
+
             if (
-              (roomPursesRef.current[entityId] || 0) >= nextBid && 
-              currentBidRef.current === cBid && 
+              freshPurse - nextBid >= freshHardReserve &&
+              freshSquad.length < maxSquadSize &&
+              currentBidRef.current === cBid &&
+              currentBidderIdRef.current !== entityId &&
               currentPlayerIdRef.current === currentPlayer.playerId &&
               !isEndingRef.current &&
               timeLeftRef.current > 0 &&
               (!freshTimerEnd || Date.now() < freshTimerEnd)
             ) {
               botBidsCountRef.current[entityId] = (botBidsCountRef.current[entityId] || 0) + 1;
-              dbService.bidOnPlayer(room.roomId, entityId, nextBid, room.revealTimer, currentPlayer.basePrice)
+              dbService
+                .bidOnPlayer(room.roomId, entityId, nextBid, room.revealTimer, currentPlayer.basePrice)
                 .catch(() => {});
             }
           }, delay);
           botTimeoutsRef.current.push(timerId);
         }
-      }, isSolo ? 700 : 1400); // Fast 700ms solo cadence; 1.4s multiplayer to protect quota
+      }, isSolo ? 780 : 1400);
 
       return () => {
         clearInterval(botInterval);
@@ -662,12 +690,12 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         botTimeoutsRef.current = [];
       };
     }
-  }, [room.hostId, user.uid, currentPlayer?.playerId, room.revealTimer, room.roomId, room.status, isEnding, isTournament, maxOverseas, maxSquadSize, minSquadSize]);
+  }, [room.hostId, user.uid, currentPlayer?.playerId, room.revealTimer, room.roomId, room.status, room.purseLimit, isEnding, isTournament, maxOverseas, maxSquadSize, minSquadSize, playerMap]);
 
   const timerPercentage = (timeLeft / room.revealTimer) * 100;
 
   return (
-    <div className="flex-1 p-3 sm:p-4 md:p-10 max-w-7xl mx-auto w-full overflow-y-auto scroll-smooth-container pb-32 md:pb-12 relative">
+    <div className="flex-1 p-3 sm:p-4 md:p-10 max-w-7xl mx-auto w-full pb-28 md:pb-12 relative">
       {/* Lightweight Hardware-Accelerated Stadium Glow (Zero Gaussian Blur Jank) */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(6,182,212,0.12),transparent_58%)]"></div>
@@ -689,7 +717,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       </AnimatePresence>
 
       {/* Same Clean Layout as Normal Auction: Player Card First! */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-8 h-full relative z-10">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-8 relative z-10">
         
         {/* Left Column: Player Card */}
         <div className="lg:col-span-5 flex flex-col items-center justify-center gap-6 md:gap-8">
@@ -878,7 +906,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               </div>
 
               {isTournament ? (
-                <div className={`space-y-1.5 ${expandAllTeams ? 'max-h-[260px] overflow-y-auto pr-1 custom-scrollbar' : ''}`}>
+                <div className="space-y-1.5">
                   {(expandAllTeams ? tournamentTeamsList.slice(0, 10) : tournamentTeamsList.slice(0, 3)).map((team) => {
                     const isMine = team.code === myTeamCode;
                     const isLeading = currentBidderId === team.code;
@@ -913,7 +941,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[160px] overflow-y-auto pr-2 custom-scrollbar">
+                <div className="space-y-2">
                   {visiblePlayers.slice(0, 10).map(p => (
                     <div key={p.uid} className="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5">
                       <div className="flex items-center gap-2">
@@ -968,11 +996,14 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               Quit
             </button>
             <button 
+              type="button"
               onClick={onVoteTerminate}
-              disabled={room.terminateVotes?.includes(user.uid)}
-              className={`col-span-2 sm:w-auto px-4 py-3 rounded-xl glass text-red-500 hover:text-white hover:bg-red-500/10 text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 ${room.terminateVotes?.includes(user.uid) ? 'opacity-50 grayscale' : ''}`}
+              disabled={humanPlayers.length > 1 && Boolean(room.terminateVotes?.includes(user.uid))}
+              className={`col-span-2 sm:w-auto px-4 py-3 rounded-xl glass text-red-500 hover:text-white hover:bg-red-500/10 text-[9px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer ${humanPlayers.length > 1 && room.terminateVotes?.includes(user.uid) ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
             >
-              Terminate ({room.terminateVotes?.length || 0}/{humanPlayers.length})
+              {humanPlayers.length > 1
+                ? `Terminate (${room.terminateVotes?.length || 0}/${humanPlayers.length})`
+                : 'Terminate'}
             </button>
           </div>
 

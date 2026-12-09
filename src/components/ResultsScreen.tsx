@@ -128,14 +128,14 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 p-4 sm:p-8 max-w-6xl mx-auto w-full overflow-y-auto">
+    <div className="flex-1 p-4 sm:p-8 max-w-6xl mx-auto w-full pb-20">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
         
         {/* Header Section */}
         <div className="md:col-span-12 flex flex-col md:flex-row items-center justify-between gap-8 mb-2">
           <div className="flex flex-col text-center md:text-left">
             <span className="text-[10px] font-black text-slate-500 uppercase tracking-[0.4em] mb-2">
-              {isTournament ? 'Official IPL Mini Auction 2026 Concluded' : 'Auction Concluded'}
+              {room.title ? `${room.title} Concluded` : isTournament ? 'IPL Auction Concluded' : 'Auction Concluded'}
             </span>
             <h2 className="text-4xl sm:text-6xl font-black font-display tracking-tighter uppercase">Final Standings</h2>
           </div>
@@ -269,7 +269,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
             </div>
           </div>
 
-          <div className="bento-item glass-dark max-h-[400px] overflow-y-auto">
+          <div className="bento-item glass-dark">
             <h3 className="text-xl font-black uppercase tracking-tighter mb-6 font-display">
               {isTournament && myTeamCode ? `${myTeamCode} Squad` : 'Your Squad'}
             </h3>

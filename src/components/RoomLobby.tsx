@@ -99,7 +99,7 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
   };
 
   return (
-    <div className="flex-1 p-4 sm:p-6 md:p-8 max-w-6xl mx-auto w-full overflow-y-auto">
+    <div className="flex-1 p-4 sm:p-6 md:p-8 max-w-6xl mx-auto w-full pb-24">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-6">
         
         {/* Room Info Header */}
