@@ -6,6 +6,7 @@ import AdUnit from './AdUnit';
 import { ADSENSE_SLOTS } from '../lib/adsense';
 import { AUCTION_FORMAT_RULES, IPL_TEAM_MAP } from '../data/iplTeams';
 import TeamLogo from './TeamLogo';
+import OfflineEventBanner from './OfflineEventBanner';
 
 interface ResultsScreenProps {
   room: Room;
@@ -14,6 +15,8 @@ interface ResultsScreenProps {
   onHome: () => void;
   onShowSupport?: () => void;
   onOpenMiniAuction?: () => void;
+  onBookOfflineEvent?: () => void;
+  onNavigate?: (path: string) => void;
 }
 
 const ResultsScreen: React.FC<ResultsScreenProps> = ({
@@ -23,6 +26,8 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
   onHome,
   onShowSupport,
   onOpenMiniAuction,
+  onBookOfflineEvent,
+  onNavigate,
 }) => {
   const [sharedNotice, setSharedNotice] = useState(false);
 
@@ -325,6 +330,17 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
               <Ticket className="w-4 h-4" />
               View Official Auctions
             </button>
+          </div>
+        )}
+
+        {/* Real Auction – Offline Delhi Event Banner */}
+        {onBookOfflineEvent && (
+          <div className="md:col-span-12">
+            <OfflineEventBanner
+              variant="compact"
+              onBookTicket={onBookOfflineEvent}
+              onNavigate={onNavigate}
+            />
           </div>
         )}
 

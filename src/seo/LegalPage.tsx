@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { LegalPageData, SITE_CONTACT_EMAIL } from './legalPagesData';
 import { BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
+import OfflineEventBanner from '../components/OfflineEventBanner';
+import OfflineEventBookingModal from '../components/OfflineEventBookingModal';
 import {
   Play,
   Home,
@@ -34,6 +36,7 @@ export default function LegalPage({
   const [message, setMessage] = useState('');
   const [formNotice, setFormNotice] = useState<string | null>(null);
   const [copiedEmail, setCopiedEmail] = useState(false);
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
 
   const canonicalUrl = `${BASE_URL}${page.slug}`;
 
@@ -267,11 +270,12 @@ export default function LegalPage({
                       onChange={(e) => setTopic(e.target.value)}
                       className="w-full px-4 py-3 rounded-xl bg-[#0c1017] border border-white/10 text-sm text-white focus:outline-none focus:border-cyan-400 transition-colors"
                     >
+                      <option value="Offline Delhi Event Ticket / Refund">Offline Delhi Event Ticket / Refund</option>
                       <option value="General Feedback">General Feedback</option>
                       <option value="Bug Report">Bug Report</option>
                       <option value="Privacy / Data Request">Privacy / Data Request</option>
                       <option value="Copyright / Trademark Notice">Copyright / Trademark Notice</option>
-                      <option value="Business / Advertising">Business / Advertising</option>
+                      <option value="Business / Sponsorship">Business / Sponsorship</option>
                     </select>
                   </div>
                 </div>
@@ -317,6 +321,15 @@ export default function LegalPage({
             </section>
           )}
         </article>
+
+        {/* Delhi Offline Event Banner with 100% Refund Guarantee */}
+        <div className="mt-10">
+          <OfflineEventBanner
+            variant="compact"
+            onBookTicket={() => setShowOfflineModal(true)}
+            onNavigate={onNavigate}
+          />
+        </div>
       </main>
 
       {/* Footer with Full Legal & Trust Links */}
@@ -335,6 +348,9 @@ export default function LegalPage({
               <a href="/" onClick={(e) => handleLinkClick(e, '/')} className="hover:text-white transition-colors">
                 Play Game
               </a>
+              <a href="/offline-ipl-auction-delhi" onClick={(e) => handleLinkClick(e, '/offline-ipl-auction-delhi')} className="text-amber-300 hover:text-amber-200 transition-colors">
+                Delhi Offline Event
+              </a>
               <a href="/cricket-auction-hub" onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')} className="hover:text-cyan-400 transition-colors">
                 Guides Hub
               </a>
@@ -345,7 +361,7 @@ export default function LegalPage({
                 Privacy Policy
               </a>
               <a href="/terms-of-service" onClick={(e) => handleLinkClick(e, '/terms-of-service')} className="hover:text-white transition-colors">
-                Terms
+                Terms &amp; Refunds
               </a>
               <a href="/disclaimer" onClick={(e) => handleLinkClick(e, '/disclaimer')} className="hover:text-white transition-colors">
                 Disclaimer
@@ -367,10 +383,16 @@ export default function LegalPage({
           </div>
 
           <p className="text-[11px] text-slate-600 text-center">
-            Independent fan simulation game using virtual currency only. Not affiliated with or endorsed by BCCI or IPL.
+            Auction Pitch &amp; Real Auction Delhi — Organized by Divye Lalwani (Founder, numystic.in). 100% refund guaranteed if required minimum responses are not met. Not affiliated with BCCI or IPL.
           </p>
         </div>
       </footer>
+
+      <OfflineEventBookingModal
+        isOpen={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

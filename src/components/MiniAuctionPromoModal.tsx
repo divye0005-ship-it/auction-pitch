@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { X, Trophy, Gift, ArrowRight, Sparkles } from 'lucide-react';
+import { X, Trophy, Gift, ArrowRight, Sparkles, MapPin, ShieldCheck } from 'lucide-react';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
+import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
 import { getCountdownParts } from './PinnedTournamentEvents';
 import TeamLogo from './TeamLogo';
 
@@ -9,6 +10,7 @@ interface MiniAuctionPromoModalProps {
   triggerContext: 'visit' | 'post_game';
   onClose: () => void;
   onBookNow: () => void;
+  onBookOfflineEvent?: () => void;
 }
 
 const MiniAuctionPromoModal: React.FC<MiniAuctionPromoModalProps> = ({
@@ -16,6 +18,7 @@ const MiniAuctionPromoModal: React.FC<MiniAuctionPromoModalProps> = ({
   triggerContext,
   onClose,
   onBookNow,
+  onBookOfflineEvent,
 }) => {
   const [countdown, setCountdown] = useState(() =>
     getCountdownParts(MINI_AUCTION_CONFIG.startTimeIso)
@@ -114,6 +117,36 @@ const MiniAuctionPromoModal: React.FC<MiniAuctionPromoModalProps> = ({
               </div>
             ))}
           </div>
+
+          {/* Offline Delhi Event Spotlight Strip */}
+          {onBookOfflineEvent && (
+            <button
+              type="button"
+              onClick={onBookOfflineEvent}
+              className="w-full p-3 rounded-2xl bg-gradient-to-r from-[#0e172c] via-[#131929] to-amber-950/40 border border-amber-400/45 hover:border-amber-300 transition-all flex items-center gap-3 text-left cursor-pointer group"
+            >
+              <img
+                src={OFFLINE_EVENT_CONFIG.bannerPath}
+                alt={OFFLINE_EVENT_CONFIG.bannerAlt}
+                referrerPolicy="no-referrer"
+                className="w-16 h-16 rounded-xl object-cover border border-amber-400/30 shrink-0"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span>Real Auction · Offline Delhi Event · ₹999</span>
+                </div>
+                <div className="text-xs font-bold text-white leading-snug">
+                  Organized by Divye Lalwani (Founder, numystic.in)
+                </div>
+                <div className="text-[11px] text-emerald-300 flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">100% refund if required responses are not met</span>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-amber-300 group-hover:translate-x-0.5 transition-transform shrink-0" />
+            </button>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button

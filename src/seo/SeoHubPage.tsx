@@ -3,6 +3,8 @@ import { SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
 import AdUnit from '../components/AdUnit';
 import { ADSENSE_SLOTS } from '../lib/adsense';
+import OfflineEventBanner from '../components/OfflineEventBanner';
+import OfflineEventBookingModal from '../components/OfflineEventBookingModal';
 import {
   Layers,
   Search,
@@ -13,6 +15,7 @@ import {
   Wallet,
   Home,
   Cookie,
+  Ticket,
 } from 'lucide-react';
 
 interface SeoHubPageProps {
@@ -28,6 +31,7 @@ export default function SeoHubPage({
 }: SeoHubPageProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
 
   const hubCanonical = `${BASE_URL}/cricket-auction-hub`;
   const totalGuides = SEO_SLUGS.length;
@@ -189,14 +193,18 @@ export default function SeoHubPage({
 
           {/* Category Filter Tabs */}
           <div className="flex flex-wrap items-center justify-center gap-2">
-            {['All', 'IPL Auction Game', 'Quick Play & Game Modes', 'Team Building & Strategy', 'IPL & Cricket Gaming'].map((cat) => (
+            {['All', 'Offline Event · Delhi', 'IPL Auction Game', 'Quick Play & Game Modes', 'Team Building & Strategy', 'IPL & Cricket Gaming'].map((cat) => (
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(cat)}
                 className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
                   selectedCategory === cat
-                    ? 'bg-cyan-500 text-black shadow-[0_0_15px_rgba(6,182,212,0.4)]'
-                    : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white'
+                    ? cat === 'Offline Event · Delhi'
+                      ? 'bg-amber-400 text-black shadow-[0_0_15px_rgba(245,158,11,0.4)]'
+                      : 'bg-cyan-500 text-black shadow-[0_0_15px_rgba(6,182,212,0.4)]'
+                    : cat === 'Offline Event · Delhi'
+                      ? 'bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300'
+                      : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white'
                 }`}
               >
                 {cat}
@@ -204,6 +212,15 @@ export default function SeoHubPage({
             ))}
           </div>
         </header>
+
+        {/* Featured Delhi Offline Event Poster Banner */}
+        <div className="mb-14">
+          <OfflineEventBanner
+            variant="hero"
+            onBookTicket={() => setShowOfflineModal(true)}
+            onNavigate={onNavigate}
+          />
+        </div>
 
         {/* Directory Grid */}
         <section aria-label="Guides Directory" className="mb-20">
@@ -281,21 +298,22 @@ export default function SeoHubPage({
               Structured Learning Paths
             </span>
             <h2 className="text-3xl font-black text-white tracking-tight font-display">
-              Four Pillars of Auction Mastery
+              Complete Pillars of Auction Mastery
             </h2>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {SEO_CATEGORIES.map((cat, idx) => (
               <div
                 key={idx}
                 className="p-7 rounded-3xl bg-gradient-to-b from-[#0c1017] to-[#080b10] border border-white/10"
               >
-                <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 mb-6">
-                  {idx === 0 && <Wallet className="w-6 h-6" />}
-                  {idx === 1 && <Play className="w-6 h-6" />}
-                  {idx === 2 && <Trophy className="w-6 h-6" />}
-                  {idx === 3 && <Users className="w-6 h-6" />}
+                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center mb-6 ${idx === 0 ? 'bg-amber-500/15 border border-amber-400/30 text-amber-300' : 'bg-cyan-500/10 border border-cyan-500/20 text-cyan-400'}`}>
+                  {idx === 0 && <Ticket className="w-6 h-6" />}
+                  {idx === 1 && <Wallet className="w-6 h-6" />}
+                  {idx === 2 && <Play className="w-6 h-6" />}
+                  {idx === 3 && <Trophy className="w-6 h-6" />}
+                  {idx >= 4 && <Users className="w-6 h-6" />}
                 </div>
 
                 <h3 className="text-xl font-black text-white mb-2">{cat.name}</h3>
@@ -382,6 +400,20 @@ export default function SeoHubPage({
               Build Your Team
             </a>
             <a
+              href="/offline-ipl-auction-delhi"
+              onClick={(e) => handleLinkClick(e, '/offline-ipl-auction-delhi')}
+              className="text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+            >
+              Delhi Offline Event
+            </a>
+            <a
+              href="/divye-lalwani-auction-pitch"
+              onClick={(e) => handleLinkClick(e, '/divye-lalwani-auction-pitch')}
+              className="hover:text-cyan-400 transition-colors cursor-pointer"
+            >
+              Divye Lalwani (numystic.in)
+            </a>
+            <a
               href="/ipl-auction-strategy"
               onClick={(e) => handleLinkClick(e, '/ipl-auction-strategy')}
               className="hover:text-white transition-colors cursor-pointer"
@@ -399,7 +431,7 @@ export default function SeoHubPage({
                 Privacy Policy
               </a>
               <a href="/terms-of-service" onClick={(e) => handleLinkClick(e, '/terms-of-service')} className="hover:text-white transition-colors">
-                Terms
+                Terms &amp; Refunds
               </a>
               <a href="/disclaimer" onClick={(e) => handleLinkClick(e, '/disclaimer')} className="hover:text-white transition-colors">
                 Disclaimer
@@ -419,11 +451,17 @@ export default function SeoHubPage({
               )}
             </div>
             <p className="text-[10px] text-slate-600">
-              Independent fan game using virtual currency only. Not affiliated with BCCI/IPL.
+              Organized by Divye Lalwani (Founder, numystic.in). 100% ticket refund if minimum responses are not met.
             </p>
           </div>
         </div>
       </footer>
+
+      <OfflineEventBookingModal
+        isOpen={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

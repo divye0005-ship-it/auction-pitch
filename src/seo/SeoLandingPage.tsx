@@ -3,6 +3,9 @@ import { SeoPageData, SEO_PAGES, SEO_SLUGS, BASE_URL } from './seoPagesData';
 import { usePageMetadata } from './usePageMetadata';
 import AdUnit from '../components/AdUnit';
 import { ADSENSE_SLOTS } from '../lib/adsense';
+import OfflineEventBanner from '../components/OfflineEventBanner';
+import OfflineEventBookingModal from '../components/OfflineEventBookingModal';
+import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
 import {
   Wallet,
   Users,
@@ -36,6 +39,7 @@ export default function SeoLandingPage({
   onOpenCookieSettings,
 }: SeoLandingPageProps) {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+  const [showOfflineModal, setShowOfflineModal] = useState(false);
 
   const canonicalUrl = `${BASE_URL}${page.slug}`;
   const totalGuides = SEO_SLUGS.length;
@@ -124,10 +128,62 @@ export default function SeoLandingPage({
     });
   }
 
+  if (page.isOfflineEventPage) {
+    schemaGraph.push(
+      {
+        '@type': 'Event',
+        '@id': `${canonicalUrl}#event`,
+        name: `${OFFLINE_EVENT_CONFIG.brandTitle} – ${OFFLINE_EVENT_CONFIG.subtitle}`,
+        description: `${OFFLINE_EVENT_CONFIG.subtitle}. Audience Ticket ₹${OFFLINE_EVENT_CONFIG.ticketPrice} (MRP ₹${OFFLINE_EVENT_CONFIG.originalPrice}). Organized by ${OFFLINE_EVENT_CONFIG.organizerName} (Founder of ${OFFLINE_EVENT_CONFIG.organizerCompany}). ${OFFLINE_EVENT_CONFIG.refundShort}`,
+        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        eventStatus: 'https://schema.org/EventScheduled',
+        image: [`${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}`],
+        location: {
+          '@type': 'Place',
+          name: 'Delhi Live Auction Venue (TBA to Confirmed Ticket Holders)',
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: 'New Delhi',
+            addressRegion: 'Delhi',
+            addressCountry: 'IN',
+          },
+        },
+        organizer: {
+          '@type': 'Person',
+          name: OFFLINE_EVENT_CONFIG.organizerName,
+          url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
+          sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
+        },
+        offers: {
+          '@type': 'Offer',
+          name: 'Audience Ticket – Real Auction Delhi',
+          price: String(OFFLINE_EVENT_CONFIG.ticketPrice),
+          priceCurrency: 'INR',
+          availability: 'https://schema.org/InStock',
+          url: canonicalUrl,
+        },
+      },
+      {
+        '@type': 'Person',
+        '@id': `${BASE_URL}/#divye-lalwani`,
+        name: OFFLINE_EVENT_CONFIG.organizerName,
+        jobTitle: 'Founder of numystic.in & Creator of Auction Pitch',
+        url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
+        sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
+        founder: {
+          '@type': 'Organization',
+          name: OFFLINE_EVENT_CONFIG.organizerCompany,
+          url: OFFLINE_EVENT_CONFIG.organizerCompanyUrl,
+        },
+      }
+    );
+  }
+
   usePageMetadata({
     title: page.title,
     description: page.metaDescription,
     canonicalUrl,
+    ogImage: page.isOfflineEventPage ? `${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}` : undefined,
     schema: {
       '@context': 'https://schema.org',
       '@graph': schemaGraph,
@@ -304,6 +360,17 @@ export default function SeoLandingPage({
             </div>
           )}
         </header>
+
+        {/* Featured Delhi Offline Event Poster Banner (Hero on offline event pages) */}
+        {page.isOfflineEventPage && (
+          <div className="mb-14 sm:mb-16">
+            <OfflineEventBanner
+              variant="hero"
+              onBookTicket={() => setShowOfflineModal(true)}
+              onNavigate={onNavigate}
+            />
+          </div>
+        )}
 
         {/* 4 Feature Highlights Grid */}
         <section aria-label="Key Simulation Features" className="mb-16 sm:mb-20">
@@ -617,6 +684,17 @@ export default function SeoLandingPage({
           </div>
         </section>
 
+        {/* Offline Delhi Event Banner on All Standard SEO Guides */}
+        {!page.isOfflineEventPage && (
+          <div className="mb-14 sm:mb-16">
+            <OfflineEventBanner
+              variant="compact"
+              onBookTicket={() => setShowOfflineModal(true)}
+              onNavigate={onNavigate}
+            />
+          </div>
+        )}
+
         {/* Final High-Contrast CTA Banner */}
         <section className="p-8 sm:p-12 rounded-[2.5rem] bg-gradient-to-r from-cyan-950/60 via-[#0c1017] to-blue-950/60 border border-cyan-500/30 text-center relative overflow-hidden shadow-2xl">
           <div className="max-w-2xl mx-auto relative z-10">
@@ -709,6 +787,20 @@ export default function SeoLandingPage({
               Build Your Team
             </a>
             <a
+              href="/offline-ipl-auction-delhi"
+              onClick={(e) => handleLinkClick(e, '/offline-ipl-auction-delhi')}
+              className="text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+            >
+              Delhi Offline Event
+            </a>
+            <a
+              href="/divye-lalwani-auction-pitch"
+              onClick={(e) => handleLinkClick(e, '/divye-lalwani-auction-pitch')}
+              className="hover:text-cyan-400 transition-colors cursor-pointer"
+            >
+              Divye Lalwani (numystic.in)
+            </a>
+            <a
               href="/ipl-auction-strategy"
               onClick={(e) => handleLinkClick(e, '/ipl-auction-strategy')}
               className="hover:text-white transition-colors cursor-pointer"
@@ -726,7 +818,7 @@ export default function SeoLandingPage({
                 Privacy Policy
               </a>
               <a href="/terms-of-service" onClick={(e) => handleLinkClick(e, '/terms-of-service')} className="hover:text-white transition-colors">
-                Terms
+                Terms &amp; Refunds
               </a>
               <a href="/disclaimer" onClick={(e) => handleLinkClick(e, '/disclaimer')} className="hover:text-white transition-colors">
                 Disclaimer
@@ -746,11 +838,17 @@ export default function SeoLandingPage({
               )}
             </div>
             <p className="text-[10px] text-slate-600 text-center md:text-right">
-              Independent fan game using virtual currency only. Not affiliated with or endorsed by BCCI/IPL.
+              Organized by Divye Lalwani (Founder, numystic.in). 100% ticket refund if minimum responses are not met. Not affiliated with BCCI/IPL.
             </p>
           </div>
         </div>
       </footer>
+
+      <OfflineEventBookingModal
+        isOpen={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        onNavigate={onNavigate}
+      />
     </div>
   );
 }

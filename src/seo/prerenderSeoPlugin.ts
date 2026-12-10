@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Plugin } from 'vite';
 import { BASE_URL, SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, type SeoPageData } from './seoPagesData';
 import { LEGAL_PAGES, type LegalPageData } from './legalPagesData';
+import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
 
 function escapeHtml(input: string): string {
   return input
@@ -70,6 +71,57 @@ function buildPageSchema(page: SeoPageData, canonicalUrl: string): Record<string
         text: s.detail,
       })),
     });
+  }
+
+  if (page.isOfflineEventPage) {
+    graph.push(
+      {
+        '@type': 'Event',
+        '@id': `${canonicalUrl}#event`,
+        name: `${OFFLINE_EVENT_CONFIG.brandTitle} – ${OFFLINE_EVENT_CONFIG.subtitle}`,
+        description: `${OFFLINE_EVENT_CONFIG.subtitle}. Audience Ticket ₹${OFFLINE_EVENT_CONFIG.ticketPrice} (MRP ₹${OFFLINE_EVENT_CONFIG.originalPrice}). Organized by ${OFFLINE_EVENT_CONFIG.organizerName} (Founder of ${OFFLINE_EVENT_CONFIG.organizerCompany}). ${OFFLINE_EVENT_CONFIG.refundShort}`,
+        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
+        eventStatus: 'https://schema.org/EventScheduled',
+        image: [`${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}`],
+        location: {
+          '@type': 'Place',
+          name: 'Delhi Live Auction Venue (TBA to Confirmed Ticket Holders)',
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: 'New Delhi',
+            addressRegion: 'Delhi',
+            addressCountry: 'IN',
+          },
+        },
+        organizer: {
+          '@type': 'Person',
+          name: OFFLINE_EVENT_CONFIG.organizerName,
+          url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
+          sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
+        },
+        offers: {
+          '@type': 'Offer',
+          name: 'Audience Ticket – Real Auction Delhi',
+          price: String(OFFLINE_EVENT_CONFIG.ticketPrice),
+          priceCurrency: 'INR',
+          availability: 'https://schema.org/InStock',
+          url: canonicalUrl,
+        },
+      },
+      {
+        '@type': 'Person',
+        '@id': `${BASE_URL}/#divye-lalwani`,
+        name: OFFLINE_EVENT_CONFIG.organizerName,
+        jobTitle: 'Founder of numystic.in & Creator of Auction Pitch',
+        url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
+        sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
+        founder: {
+          '@type': 'Organization',
+          name: OFFLINE_EVENT_CONFIG.organizerCompany,
+          url: OFFLINE_EVENT_CONFIG.organizerCompanyUrl,
+        },
+      }
+    );
   }
 
   return { '@context': 'https://schema.org', '@graph': graph };
@@ -247,6 +299,7 @@ function injectRouteSeo(
     title: string;
     description: string;
     canonicalUrl: string;
+    ogImage?: string;
     schema: Record<string, unknown>;
     noscriptHtml: string;
   }
@@ -278,6 +331,17 @@ function injectRouteSeo(
     /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
     () => `<meta property="og:url" content="${safeCanonical}" />`
   );
+  if (opts.ogImage) {
+    const safeOgImage = escapeHtml(opts.ogImage);
+    html = html.replace(
+      /<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta property="og:image" content="${safeOgImage}" />`
+    );
+    html = html.replace(
+      /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
+      () => `<meta name="twitter:image" content="${safeOgImage}" />`
+    );
+  }
   html = html.replace(
     /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
     () => `<meta name="twitter:title" content="${safeTitle}" />`
@@ -371,6 +435,7 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
           title: page.title,
           description: page.metaDescription,
           canonicalUrl,
+          ogImage: page.isOfflineEventPage ? `${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}` : undefined,
           schema: buildPageSchema(page, canonicalUrl),
           noscriptHtml: buildPageNoscriptHtml(page),
         });

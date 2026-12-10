@@ -11,6 +11,8 @@ import ChatPanel from './components/ChatPanel';
 import CookieConsentBanner from './components/CookieConsentBanner';
 import BuyAchievementsSection from './components/BuyAchievementsSection';
 import TeamLogo from './components/TeamLogo';
+import OfflineEventBanner from './components/OfflineEventBanner';
+import OfflineEventBookingModal from './components/OfflineEventBookingModal';
 import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers, Cookie } from 'lucide-react';
 import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
@@ -65,6 +67,7 @@ export default function App() {
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
   const [showCookieSettings, setShowCookieSettings] = useState(false);
   const [showMiniPromo, setShowMiniPromo] = useState(false);
+  const [showOfflineEventModal, setShowOfflineEventModal] = useState(false);
   const [miniPromoContext, setMiniPromoContext] = useState<'visit' | 'post_game'>('visit');
   const [pendingOpenRoomsAfterLogin, setPendingOpenRoomsAfterLogin] = useState(false);
   const [openMiniSelectorSignal, setOpenMiniSelectorSignal] = useState(0);
@@ -1135,8 +1138,17 @@ export default function App() {
               ))}
             </div>
 
+            {/* Featured Offline Delhi Event Banner (Auction Pitch Presents: Real Auction) */}
+            <div className="mt-14 w-full text-left">
+              <OfflineEventBanner
+                variant="hero"
+                onBookTicket={() => setShowOfflineEventModal(true)}
+                onNavigate={navigateTo}
+              />
+            </div>
+
             {/* Live Pinned IPL Mini & Mega Auction Events visible directly on Landing Page */}
-            <div className="mt-16 w-full text-left">
+            <div className="mt-12 w-full text-left">
               <Suspense fallback={null}>
                 <PinnedTournamentEvents
                   user={null}
@@ -1153,17 +1165,38 @@ export default function App() {
 
             {/* Public Cricket Auction Knowledge Base & SEO Guides */}
             <div className="mt-16 w-full max-w-4xl p-6 sm:p-8 rounded-3xl bg-white/5 border border-white/10 text-center">
-              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base</span>
+              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base &amp; Delhi Event</span>
               <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight mb-3 font-display">Master the IPL Auction Dynamics</h3>
               <p className="text-xs text-slate-400 max-w-xl mx-auto mb-6">
-                Explore in-depth auction strategies, team builder formulas, purse math guides, and simulated gavel tactics.
+                Explore in-depth auction strategies, team builder formulas, Delhi offline event tickets organized by Divye Lalwani (Founder of numystic.in), and gavel tactics.
               </p>
               
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
                 <a
+                  href="/offline-ipl-auction-delhi"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/offline-ipl-auction-delhi'); }}
+                  className="p-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold text-center transition-all col-span-2 sm:col-span-1"
+                >
+                  ★ Real Auction Delhi (₹999)
+                </a>
+                <a
+                  href="/divye-lalwani-auction-pitch"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/divye-lalwani-auction-pitch'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Divye Lalwani · numystic.in
+                </a>
+                <a
+                  href="/offline-cricket-auction-tickets"
+                  onClick={(e) => { e.preventDefault(); navigateTo('/offline-cricket-auction-tickets'); }}
+                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
+                >
+                  Delhi Event Tickets &amp; Refund
+                </a>
+                <a
                   href="/cricket-auction-hub"
                   onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
-                  className="p-3.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-bold text-center transition-all col-span-2 sm:col-span-1"
+                  className="p-3.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 text-xs font-bold text-center transition-all"
                 >
                   ★ Master Topic Hub
                 </a>
@@ -1175,32 +1208,11 @@ export default function App() {
                   IPL Auction Game
                 </a>
                 <a
-                  href="/play-auction-game"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/play-auction-game'); }}
-                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
-                >
-                  Play Auction Game
-                </a>
-                <a
                   href="/best-ipl-auction-game"
                   onClick={(e) => { e.preventDefault(); navigateTo('/best-ipl-auction-game'); }}
                   className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
                 >
                   Best IPL Auction Game
-                </a>
-                <a
-                  href="/cricket-auction-game-online"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-game-online'); }}
-                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
-                >
-                  Cricket Auction Online
-                </a>
-                <a
-                  href="/auction-cricket-game"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/auction-cricket-game'); }}
-                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
-                >
-                  Auction Cricket Game
                 </a>
               </div>
 
@@ -1209,7 +1221,7 @@ export default function App() {
                 onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
                 className="inline-flex items-center gap-1.5 text-xs font-black text-cyan-400 hover:text-white uppercase tracking-wider transition-colors"
               >
-                <span>View All {SEO_SLUGS.length} Cricket Auction Guides</span>
+                <span>View All {SEO_SLUGS.length} Cricket Auction &amp; Event Guides</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </a>
             </div>
@@ -1291,8 +1303,12 @@ export default function App() {
                 divye0005@gmail.com
               </a>
 
-              <p className="text-[10px] text-slate-600 max-w-xl">
-                Auction Pitch is an independent fan-built simulation using virtual currency only. Not affiliated with or endorsed by BCCI or IPL.
+              <p className="text-[10px] text-slate-500 max-w-xl">
+                Auction Pitch &amp; Real Auction Delhi — Organized by Divye Lalwani (Founder,{' '}
+                <a href="https://numystic.in" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">
+                  numystic.in
+                </a>
+                ). Offline event tickets carry a 100% refund guarantee if required responses are not met. Not affiliated with BCCI or IPL.
               </p>
             </footer>
           </motion.div>
@@ -1412,13 +1428,20 @@ export default function App() {
 
           <div className="flex-1 pb-24 md:pb-0">
             {currentView === 'leaderboard' ? (
-              <Suspense fallback={routeFallback}>
-                <Leaderboard 
-                  onBack={() => setCurrentView('play')} 
-                  currentUser={user}
-                  currentUserRank={userRank}
+              <div className="space-y-6">
+                <Suspense fallback={routeFallback}>
+                  <Leaderboard 
+                    onBack={() => setCurrentView('play')} 
+                    currentUser={user}
+                    currentUserRank={userRank}
+                  />
+                </Suspense>
+                <OfflineEventBanner
+                  variant="compact"
+                  onBookTicket={() => setShowOfflineEventModal(true)}
+                  onNavigate={navigateTo}
                 />
-              </Suspense>
+              </div>
             ) : currentView === 'profile' ? (
               <div className="flex-1 flex flex-col items-center justify-center py-12">
                 <div className="w-full max-w-2xl bento-item glass-dark relative overflow-hidden">
@@ -1610,6 +1633,15 @@ export default function App() {
                       <BuyAchievementsSection
                         bestBuy={user.bestBuy}
                         mostExpensiveBuy={user.mostExpensiveBuy}
+                      />
+                    </div>
+
+                    {/* Offline Delhi Event Banner in Profile */}
+                    <div className="w-full mt-6">
+                      <OfflineEventBanner
+                        variant="compact"
+                        onBookTicket={() => setShowOfflineEventModal(true)}
+                        onNavigate={navigateTo}
                       />
                     </div>
 
@@ -1914,6 +1946,13 @@ export default function App() {
                     )}
                   </div>
                 </div>
+
+                {/* Offline Delhi Event Banner in Rooms Tab */}
+                <OfflineEventBanner
+                  variant="compact"
+                  onBookTicket={() => setShowOfflineEventModal(true)}
+                  onNavigate={navigateTo}
+                />
               </div>
             ) : (
               /* PLAY TAB — STRICT SEQUENCE: 1) Small Resume Bar -> 2) Pinned Auctions -> 3) Free Offline Auction -> 4) Best Buy & Most Expensive Buy */
@@ -2039,6 +2078,13 @@ export default function App() {
                     onViewProfile={() => setCurrentView('profile')}
                   />
                 </div>
+
+                {/* 5. Featured Real Auction – Offline Delhi Event Banner */}
+                <OfflineEventBanner
+                  variant="compact"
+                  onBookTicket={() => setShowOfflineEventModal(true)}
+                  onNavigate={navigateTo}
+                />
               </div>
             )}
           </div>
@@ -2143,6 +2189,22 @@ export default function App() {
              {/* Crawlable Internal Links for SEO and Players */}
              <div className="flex flex-wrap justify-center gap-3 text-xs text-slate-400 font-bold max-w-xl mx-auto my-4">
                <a 
+                 href="/offline-ipl-auction-delhi"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/offline-ipl-auction-delhi'); }}
+                 className="text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+               >
+                 Real Auction Delhi (₹999)
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
+                 href="/divye-lalwani-auction-pitch"
+                 onClick={(e) => { e.preventDefault(); navigateTo('/divye-lalwani-auction-pitch'); }}
+                 className="hover:text-cyan-400 transition-colors cursor-pointer"
+               >
+                 Divye Lalwani (numystic.in)
+               </a>
+               <span className="text-slate-600">•</span>
+               <a 
                  href="/cricket-auction-hub"
                  onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
                  className="hover:text-cyan-400 transition-colors cursor-pointer"
@@ -2159,27 +2221,11 @@ export default function App() {
                </a>
                <span className="text-slate-600">•</span>
                <a 
-                 href="/build-your-ipl-team"
-                 onClick={(e) => { e.preventDefault(); navigateTo('/build-your-ipl-team'); }}
-                 className="hover:text-cyan-400 transition-colors cursor-pointer"
-               >
-                 Build Your Team
-               </a>
-               <span className="text-slate-600">•</span>
-               <a 
                  href="/ipl-auction-strategy"
                  onClick={(e) => { e.preventDefault(); navigateTo('/ipl-auction-strategy'); }}
                  className="hover:text-cyan-400 transition-colors cursor-pointer"
                >
                  Auction Strategy
-               </a>
-               <span className="text-slate-600">•</span>
-               <a 
-                 href="/virtual-ipl-auction"
-                 onClick={(e) => { e.preventDefault(); navigateTo('/virtual-ipl-auction'); }}
-                 className="hover:text-cyan-400 transition-colors cursor-pointer"
-               >
-                 Virtual Auction
                </a>
              </div>
 
@@ -2269,6 +2315,8 @@ export default function App() {
                   setCurrentView('play');
                   setOpenMiniSelectorSignal((n) => n + 1);
                 }}
+                onBookOfflineEvent={() => setShowOfflineEventModal(true)}
+                onNavigate={navigateTo}
               />
             </Suspense>
           )}
@@ -2726,8 +2774,21 @@ export default function App() {
           triggerContext={miniPromoContext}
           onClose={() => setShowMiniPromo(false)}
           onBookNow={handlePromoBookNow}
+          onBookOfflineEvent={() => {
+            setShowMiniPromo(false);
+            setShowOfflineEventModal(true);
+          }}
         />
       </Suspense>
+
+      {/* Offline Delhi Event Ticket Booking Modal (100% Refund Guarantee) */}
+      <OfflineEventBookingModal
+        isOpen={showOfflineEventModal}
+        onClose={() => setShowOfflineEventModal(false)}
+        onNavigate={navigateTo}
+        defaultName={user?.displayName || ''}
+        defaultEmail={user?.email || ''}
+      />
 
       {/* Global GDPR/AdSense Cookie Consent Banner */}
       <CookieConsentBanner
