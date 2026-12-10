@@ -140,14 +140,14 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
       {
         heading: '2. Offline Event Tickets & 100% Refund Guarantee (Real Auction – Delhi)',
         paragraphs: [
-          'Tickets booked for "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi" (Audience Ticket ₹999, original MRP ₹4,999) are organized and managed directly by Divye Lalwani, Founder of numystic.in and Creator of Auction Pitch.',
+          'Tickets booked for "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi" (Tentative Date: 27 December at Delhi, venue revealing soon; Audience Ticket ₹999, original MRP ₹4,999) are organized and managed directly by Divye Lalwani, Founder of numystic.in and Creator of Auction Pitch.',
           '100% Refund Guarantee: Hosting an authentic stadium-style live auction in Delhi requires a minimum threshold of confirmed attendees and registrations. If we do not get the required number of responses to host the offline event, we will refund 100% of the ticket price to every ticket holder—no deductions and no hidden fees.',
         ],
         bulletPoints: [
+          'Tentative Schedule & Venue: 27 December at Delhi (exact venue revealing soon to confirmed ticket holders).',
           'Full Refund Trigger: If the minimum required number of responses/registrations is not met, or if the organizer reschedules/cancels the event, 100% of the paid ticket amount (₹999 per ticket) will be refunded automatically.',
           'Refund Timeline & Method: Refunds are processed directly back to the original UPI ID or payment source within 5–7 working days of the official announcement.',
           'Direct Organizer Accountability: All Delhi offline event bookings and refund requests are handled directly by organizer Divye Lalwani (Founder of numystic.in) via ' + SITE_CONTACT_EMAIL + '.',
-          'Ticket Transfer & Venue Details: Confirmed ticket holders receive exact Delhi venue details, event schedule, and digital passes via email/WhatsApp once the required batch size is finalized.',
         ],
       },
       {

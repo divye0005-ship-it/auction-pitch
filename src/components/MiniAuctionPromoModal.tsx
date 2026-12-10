@@ -134,10 +134,10 @@ const MiniAuctionPromoModal: React.FC<MiniAuctionPromoModalProps> = ({
               <div className="min-w-0 flex-1 space-y-0.5">
                 <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
                   <MapPin className="w-3 h-3 shrink-0" />
-                  <span>Real Auction · Offline Delhi Event · ₹999</span>
+                  <span>27 Dec (Tentative) · Delhi (Venue Revealing Soon) · ₹999</span>
                 </div>
                 <div className="text-xs font-bold text-white leading-snug">
-                  Organized by Divye Lalwani (Founder, numystic.in)
+                  Real Auction Delhi — By Divye Lalwani (Founder, numystic.in)
                 </div>
                 <div className="text-[11px] text-emerald-300 flex items-center gap-1">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />

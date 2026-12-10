@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, ExternalLink, MapPin, ShieldCheck, Ticket, UserCheck } from 'lucide-react';
+import { ArrowRight, Calendar, ExternalLink, MapPin, ShieldCheck, Ticket, UserCheck } from 'lucide-react';
 import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
 
 interface OfflineEventBannerProps {
@@ -57,8 +57,13 @@ const OfflineEventBanner: React.FC<OfflineEventBannerProps> = ({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold text-amber-300">
                 <span className="inline-flex items-center gap-1">
+                  <Calendar className="w-3.5 h-3.5 shrink-0" />
+                  <span>Tentative Date: {OFFLINE_EVENT_CONFIG.tentativeDate}</span>
+                </span>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 shrink-0" />
-                  <span>Offline Event · Delhi</span>
+                  <span>{OFFLINE_EVENT_CONFIG.venueStatus}</span>
                 </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
                 <span className="text-slate-300">
@@ -172,11 +177,14 @@ const OfflineEventBanner: React.FC<OfflineEventBannerProps> = ({
           <div className="space-y-3.5">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-bold text-amber-300">
               <span className="inline-flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 shrink-0" />
-                <span>Offline Live Event · Delhi</span>
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span>Tentative Date: {OFFLINE_EVENT_CONFIG.tentativeDate}</span>
               </span>
               <span aria-hidden="true" className="text-slate-600">·</span>
-              <span className="text-slate-300">Live IPL-Style Bidding Table</span>
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span>{OFFLINE_EVENT_CONFIG.venueStatus}</span>
+              </span>
             </div>
 
             <div>

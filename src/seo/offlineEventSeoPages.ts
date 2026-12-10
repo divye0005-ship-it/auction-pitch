@@ -15,9 +15,9 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
     introDescription:
       'Auction Pitch Presents: Real Auction brings the full electricity of an IPL auction hall to a live in-person venue in Delhi. With a special Audience Ticket priced at ₹999 only (regular price ₹4,999), cricket lovers can witness live bidding wars, join interactive crowd challenges, win exciting prizes, and meet fellow strategists. Every booking is backed by our transparent 100% Refund Guarantee if the required minimum number of responses is not reached.',
     quickFacts: [
-      { label: 'Location', value: 'Delhi, India (Offline Venue)' },
+      { label: 'Tentative Date', value: '27 December' },
+      { label: 'Location', value: 'Delhi (Venue Revealing Soon)' },
       { label: 'Audience Ticket', value: '₹999 Only (MRP ₹4,999)' },
-      { label: 'Organizer', value: 'Divye Lalwani (Founder, numystic.in)' },
       { label: 'Refund Policy', value: '100% Refund if Min Response Not Met' },
     ],
     keyHighlights: [
@@ -140,9 +140,9 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
           'Under our Terms & Conditions, if we do not receive the required minimum number of responses to host the offline event, 100% of your ₹999 ticket price will be refunded to your original payment source.',
       },
       {
-        question: 'Where will the Real Auction offline event take place?',
+        question: 'When and where will the Real Auction offline event take place?',
         answer:
-          'The event is planned for Delhi NCR, India. Exact venue address and timings will be shared directly via email and WhatsApp with all confirmed ticket holders once the required response target is met.',
+          'The tentative date is 27 December in Delhi (venue revealing soon). Exact venue address and timings will be shared directly via email and WhatsApp with all confirmed ticket holders once the required response target is met.',
       },
     ],
     relatedSlugs: [
@@ -167,8 +167,8 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
     introDescription:
       'Hosted by Auction Pitch and organized by Divye Lalwani (Founder of numystic.in), Real Auction Delhi is an offline IPL-style cricket auction event designed for fans who want more than just watching on TV. Book your ₹999 Audience Ticket (MRP ₹4,999) backed by our 100% Refund Guarantee if minimum required responses are not met.',
     quickFacts: [
-      { label: 'Event Name', value: 'Auction Pitch Presents: Real Auction' },
-      { label: 'Host City', value: 'Delhi NCR, India' },
+      { label: 'Tentative Date', value: '27 December' },
+      { label: 'Venue', value: 'Delhi (Venue Revealing Soon)' },
       { label: 'Ticket Offer', value: '₹999 Only (Save ₹4,000)' },
       { label: 'Organizer', value: 'Divye Lalwani · Founder, numystic.in' },
     ],
@@ -257,9 +257,9 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
     introDescription:
       'Stop searching for small informal meetups—join Delhi’s dedicated offline IPL-style auction spectacle hosted by Auction Pitch and organized by Divye Lalwani (Founder of numystic.in). Enjoy live stage bidding, exciting prizes, and cricket networking for just ₹999 (MRP ₹4,999), with a full 100% Refund Guarantee if minimum required responses are not met.',
     quickFacts: [
-      { label: 'Region Covered', value: 'Delhi, Noida, Gurugram, NCR' },
+      { label: 'Tentative Date', value: '27 December' },
+      { label: 'Venue', value: 'Delhi (Venue Revealing Soon)' },
       { label: 'Audience Pass', value: '₹999 Only (80% Off ₹4,999)' },
-      { label: 'Event Organizer', value: 'Divye Lalwani (Founder, numystic.in)' },
       { label: 'Ticket Protection', value: '100% Refund Guarantee' },
     ],
     keyHighlights: [
@@ -339,8 +339,8 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
     quickFacts: [
       { label: 'Organizer', value: 'Divye Lalwani' },
       { label: 'Founder Of', value: 'numystic.in & Auction Pitch' },
-      { label: 'Base City', value: 'New Delhi, India' },
-      { label: 'Upcoming Event', value: 'Real Auction – Delhi (₹999 Pass)' },
+      { label: 'Tentative Date', value: '27 December · Delhi' },
+      { label: 'Venue & Pass', value: 'Venue Revealing Soon · ₹999' },
     ],
     keyHighlights: [
       {
@@ -429,8 +429,8 @@ export const OFFLINE_EVENT_SEO_PAGES: Record<string, SeoPageData> = {
       'Reserve your seat for Auction Pitch Presents: Real Auction, the offline IPL-style auction event in Delhi organized by Divye Lalwani (Founder of numystic.in). Every ₹999 Audience Pass includes full live auction access, interactive prize rounds, and fan networking, protected by our Terms & Conditions 100% refund commitment.',
     quickFacts: [
       { label: 'Launch Ticket Price', value: '₹999 Only (MRP ₹4,999)' },
-      { label: 'Discount', value: '80% Off Early Bird' },
-      { label: 'Organizer', value: 'Divye Lalwani (Founder, numystic.in)' },
+      { label: 'Tentative Date', value: '27 December' },
+      { label: 'Location', value: 'Delhi (Venue Revealing Soon)' },
       { label: 'Refund Guarantee', value: '100% Full Refund if Threshold Not Met' },
     ],
     keyHighlights: [

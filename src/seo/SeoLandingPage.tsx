@@ -134,13 +134,14 @@ export default function SeoLandingPage({
         '@type': 'Event',
         '@id': `${canonicalUrl}#event`,
         name: `${OFFLINE_EVENT_CONFIG.brandTitle} – ${OFFLINE_EVENT_CONFIG.subtitle}`,
-        description: `${OFFLINE_EVENT_CONFIG.subtitle}. Audience Ticket ₹${OFFLINE_EVENT_CONFIG.ticketPrice} (MRP ₹${OFFLINE_EVENT_CONFIG.originalPrice}). Organized by ${OFFLINE_EVENT_CONFIG.organizerName} (Founder of ${OFFLINE_EVENT_CONFIG.organizerCompany}). ${OFFLINE_EVENT_CONFIG.refundShort}`,
+        startDate: OFFLINE_EVENT_CONFIG.tentativeDateIso,
+        description: `${OFFLINE_EVENT_CONFIG.subtitle}. Tentative Date: ${OFFLINE_EVENT_CONFIG.tentativeDate} at ${OFFLINE_EVENT_CONFIG.venueStatus}. Audience Ticket ₹${OFFLINE_EVENT_CONFIG.ticketPrice} (MRP ₹${OFFLINE_EVENT_CONFIG.originalPrice}). Organized by ${OFFLINE_EVENT_CONFIG.organizerName} (Founder of ${OFFLINE_EVENT_CONFIG.organizerCompany}). ${OFFLINE_EVENT_CONFIG.refundShort}`,
         eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
         eventStatus: 'https://schema.org/EventScheduled',
         image: [`${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}`],
         location: {
           '@type': 'Place',
-          name: 'Delhi Live Auction Venue (TBA to Confirmed Ticket Holders)',
+          name: 'Delhi (Venue revealing soon)',
           address: {
             '@type': 'PostalAddress',
             addressLocality: 'New Delhi',
