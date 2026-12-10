@@ -229,7 +229,7 @@ service cloud.firestore {
           )
         )
       );
-      allow delete: if isAuthenticated() && (
+      allow delete: if isAuthenticated() && isValidId(roomId) && (
         isAdmin() ||
         (
           (!('isTournament' in resource.data) || resource.data.isTournament == false) &&
@@ -238,6 +238,24 @@ service cloud.firestore {
             (resource.data.players.keys().size() == 0 && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(30, 'm')) ||
             ('lastActivityAt' in resource.data && resource.data.lastActivityAt is timestamp && request.time >= resource.data.lastActivityAt + duration.value(1, 'h')) ||
             ((!('lastActivityAt' in resource.data) || !(resource.data.lastActivityAt is timestamp)) && resource.data.createdAt is timestamp && request.time >= resource.data.createdAt + duration.value(1, 'h'))
+          )
+        ) ||
+        (
+          'isTournament' in resource.data &&
+          resource.data.isTournament == true &&
+          'eventId' in resource.data &&
+          resource.data.eventId is string &&
+          isValidId(resource.data.eventId) &&
+          resource.data.eventId != 'ipl-mini-auction-2026' &&
+          (
+            !exists(/databases/$(database)/documents/events/$(resource.data.eventId)) ||
+            (
+              'auctionType' in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data &&
+              get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.auctionType == 'mini' &&
+              'startTimeMs' in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data &&
+              get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.startTimeMs is number &&
+              request.time.toMillis() >= get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.startTimeMs + 7200000
+            )
           )
         )
       );
@@ -286,7 +304,17 @@ service cloud.firestore {
           existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.liveRoomId))
         )
       );
-      allow delete: if isAdmin() && isValidId(eventId);
+      allow delete: if isAuthenticated() && isValidId(eventId) && (
+        isAdmin() ||
+        (
+          eventId != 'ipl-mini-auction-2026' &&
+          'auctionType' in resource.data &&
+          resource.data.auctionType == 'mini' &&
+          'startTimeMs' in resource.data &&
+          resource.data.startTimeMs is number &&
+          request.time.toMillis() >= resource.data.startTimeMs + 7200000
+        )
+      );
     }
 
     // Private payment claim records (PII: email + UTR isolated strictly to owner & admin)

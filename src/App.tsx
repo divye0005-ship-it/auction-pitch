@@ -19,7 +19,7 @@ import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, isAdminEmail } from './data/iplTeams';
-import { eventService, getEventStartTimeMs, getUserTicketInEvent } from './services/eventService';
+import { eventService, getEventStartTimeMs, getUserTicketInEvent, isMiniAuctionExpired } from './services/eventService';
 import {
   isChunkLoadError,
   lazyWithRetry,
@@ -341,6 +341,7 @@ export default function App() {
 
         for (const ev of pinned) {
           if (ev.status !== 'booking_open') continue;
+          if (isMiniAuctionExpired(ev, now)) continue;
           if (autoEnteredScheduledEventsRef.current.has(ev.eventId)) continue;
 
           const hasTicket = Boolean(getUserTicketInEvent(ev, user.uid));
@@ -353,6 +354,7 @@ export default function App() {
 
           const timerId = window.setTimeout(async () => {
             if (cancelled || autoEnteredScheduledEventsRef.current.has(ev.eventId)) return;
+            if (isMiniAuctionExpired(ev)) return;
             autoEnteredScheduledEventsRef.current.add(ev.eventId);
             const res = await eventService.autoStartScheduledEventIfDue(ev.eventId, user);
             if (!res) {

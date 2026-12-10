@@ -1,4 +1,5 @@
 import {
+  auth,
   db,
   doc,
   getDoc,
@@ -28,8 +29,11 @@ const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v4';
 const EVENT_CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute cache keeps reads ultra-low across tab switches
 const USER_BOOKINGS_CACHE_TTL_MS = 10 * 60 * 1000; // 10-minute cache per user
 
+export const MINI_AUCTION_EXPIRY_MS = 2 * 60 * 60 * 1000; // Auto-delete mini auctions 2 hours after scheduled start time
+
 let memoryEventsCache: { data: TournamentEventDoc[]; fetchedAt: number } | null = null;
 let inFlightEventsFetch: Promise<TournamentEventDoc[]> | null = null;
+const attemptedExpiredDeletes = new Set<string>();
 const userBookingsCache = new Map<string, { data: EventTicketSlot[]; fetchedAt: number }>();
 const inFlightUserBookings = new Map<string, Promise<EventTicketSlot[]>>();
 const inFlightAutoStarts = new Map<
@@ -56,6 +60,25 @@ export function getEventStartTimeMs(ev: Pick<TournamentEventDoc, 'startTimeIso' 
   }
   const parsed = new Date(ev.startTimeIso).getTime();
   return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+export function getMiniAuctionExpiryTimeMs(
+  ev: Pick<TournamentEventDoc, 'eventId' | 'auctionType' | 'startTimeIso' | 'startTimeMs'>
+): number | null {
+  if (ev.eventId === MINI_AUCTION_CONFIG.eventId || ev.auctionType !== 'mini') {
+    return null;
+  }
+  const startMs = getEventStartTimeMs(ev);
+  if (!startMs) return null;
+  return startMs + MINI_AUCTION_EXPIRY_MS;
+}
+
+export function isMiniAuctionExpired(
+  ev: Pick<TournamentEventDoc, 'eventId' | 'auctionType' | 'startTimeIso' | 'startTimeMs'>,
+  nowMs: number = Date.now()
+): boolean {
+  const expiryMs = getMiniAuctionExpiryTimeMs(ev);
+  return expiryMs !== null && nowMs >= expiryMs;
 }
 
 function createEmptySeats(): Record<string, EventTicketSlot | null> {
@@ -315,6 +338,15 @@ function removeEventFromCache(eventId: string) {
   saveEventsCache(next);
 }
 
+function removeEventsFromCache(eventIds: string[]) {
+  if (!memoryEventsCache || eventIds.length === 0) return;
+  const idSet = new Set(eventIds);
+  const next = memoryEventsCache.data.filter((e) => !idSet.has(e.eventId));
+  if (next.length !== memoryEventsCache.data.length) {
+    saveEventsCache(next);
+  }
+}
+
 function generateTournamentRoomCode(type: 'mini' | 'mega'): string {
   const prefix = type === 'mega' ? 'MG' : 'MN';
   const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -333,13 +365,65 @@ export interface CreateScheduleAuctionInput {
 
 export const eventService = {
   /**
-   * Fetches all active tournament events (1 bounded Firestore query, 45s cache + deduplication).
-   * Always guarantees the default IPL Mini Auction 2026 doc is present if Firestore has no events yet.
+   * Automatically removes expired scheduled Mini Auctions (2 hours after scheduled start time)
+   * from local cache AND Firestore (deduplicated per session to protect Firestore quota).
+   */
+  async cleanupExpiredMiniAuctions(expiredEvents: TournamentEventDoc[]): Promise<void> {
+    const validExpired = expiredEvents.filter((ev) => isMiniAuctionExpired(ev));
+    if (validExpired.length === 0) return;
+
+    removeEventsFromCache(validExpired.map((ev) => ev.eventId));
+
+    // Only attempt Firestore deletion when signed in; unauthenticated visitors still have expired events hidden in UI
+    if (!auth.currentUser) return;
+
+    for (const ev of validExpired) {
+      if (attemptedExpiredDeletes.has(ev.eventId)) continue;
+      attemptedExpiredDeletes.add(ev.eventId);
+
+      // Clean up any spawned live room first (if it exists)
+      const roomIdToDelete = ev.liveRoomId || deriveDeterministicRoomId(ev.eventId, 'mini');
+      if (roomIdToDelete && roomIdToDelete !== MINI_AUCTION_CONFIG.liveRoomCode) {
+        try {
+          await deleteDoc(doc(db, 'rooms', roomIdToDelete));
+        } catch {
+          // Ignore if room was never created or already deleted
+        }
+      }
+
+      try {
+        await deleteDoc(doc(db, 'events', ev.eventId));
+      } catch {
+        // Ignore if another client already deleted it or server clock differs slightly
+      }
+    }
+  },
+
+  /**
+   * Fetches all active tournament events (1 bounded Firestore query, 5m cache + deduplication).
+   * Always guarantees the default IPL Mega Auction 2026 doc is present if Firestore has no events yet,
+   * and automatically strips & deletes Mini Auctions 2 hours after their scheduled start time.
    */
   async getAllEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
     const now = Date.now();
+    const pruneExpired = (list: TournamentEventDoc[]): TournamentEventDoc[] => {
+      const active: TournamentEventDoc[] = [];
+      const expired: TournamentEventDoc[] = [];
+      for (const ev of list) {
+        if (isMiniAuctionExpired(ev, now)) {
+          expired.push(ev);
+        } else {
+          active.push(ev);
+        }
+      }
+      if (expired.length > 0) {
+        void this.cleanupExpiredMiniAuctions(expired);
+      }
+      return active;
+    };
+
     if (!forceRefresh && memoryEventsCache && now - memoryEventsCache.fetchedAt < EVENT_CACHE_TTL_MS) {
-      return memoryEventsCache.data;
+      return pruneExpired(memoryEventsCache.data);
     }
 
     if (!forceRefresh && !memoryEventsCache) {
@@ -348,8 +432,12 @@ export const eventService = {
         null
       );
       if (persisted?.data?.length && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
-        memoryEventsCache = persisted;
-        return persisted.data;
+        const activeCached = pruneExpired(persisted.data);
+        memoryEventsCache = { data: activeCached, fetchedAt: persisted.fetchedAt };
+        if (activeCached.length !== persisted.data.length) {
+          safeSetItem(EVENTS_LIST_CACHE_KEY, JSON.stringify(memoryEventsCache));
+        }
+        return activeCached;
       }
     }
 
@@ -359,22 +447,25 @@ export const eventService = {
 
     inFlightEventsFetch = (async () => {
       try {
-        const snap = await getDocs(query(collection(db, 'events'), limit(12)));
+        const snap = await getDocs(query(collection(db, 'events'), limit(20)));
         const loaded: TournamentEventDoc[] = snap.docs.map((d) =>
           normalizeEventDoc(d.data() as Partial<TournamentEventDoc>, d.id)
         );
 
-        const hasDefault = loaded.some((e) => e.eventId === MINI_AUCTION_CONFIG.eventId);
+        const activeLoaded = pruneExpired(loaded);
+
+        const hasDefault = activeLoaded.some((e) => e.eventId === MINI_AUCTION_CONFIG.eventId);
         if (!hasDefault) {
-          loaded.push(buildDefaultMiniEventDoc());
+          activeLoaded.push(buildDefaultMiniEventDoc());
         }
 
-        const sorted = sortEventsForDisplay(loaded);
+        const sorted = sortEventsForDisplay(activeLoaded);
         saveEventsCache(sorted);
         return sorted;
       } catch (err) {
         console.warn('Could not load tournament events, using cached/default state:', err);
-        return memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
+        const fallback = memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
+        return pruneExpired(fallback);
       } finally {
         inFlightEventsFetch = null;
       }
@@ -384,11 +475,14 @@ export const eventService = {
   },
 
   /**
-   * Returns only events pinned for the Rooms section (excludes completed or unpinned events).
+   * Returns only events pinned for the Play section (excludes completed, unpinned, or expired mini events).
    */
   async getPinnedEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
     const all = await this.getAllEvents(forceRefresh);
-    return all.filter((e) => e.isPinned !== false && e.status !== 'completed');
+    const now = Date.now();
+    return all.filter(
+      (e) => e.isPinned !== false && e.status !== 'completed' && !isMiniAuctionExpired(e, now)
+    );
   },
 
   /**
@@ -405,7 +499,11 @@ export const eventService = {
       const snap = await getDoc(doc(db, 'events', eventId));
       if (snap.exists()) {
         const normalized = normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, snap.id);
-        upsertEventInCache(normalized);
+        if (isMiniAuctionExpired(normalized)) {
+          void this.cleanupExpiredMiniAuctions([normalized]);
+        } else {
+          upsertEventInCache(normalized);
+        }
         return normalized;
       }
     } catch {
@@ -671,6 +769,10 @@ export const eventService = {
         throw new Error('This auction has already completed.');
       }
 
+      if (isMiniAuctionExpired(currentEvent)) {
+        throw new Error('This Mini Auction has expired (auto-deleted 2 hours after start time).');
+      }
+
       // Check if user already holds an active seat in this tournament
       const existingUserTicket = getUserTicketInEvent(currentEvent, user.uid);
       if (existingUserTicket) {
@@ -836,6 +938,11 @@ export const eventService = {
           eventId
         );
 
+        if (isMiniAuctionExpired(initialEvent)) {
+          void this.cleanupExpiredMiniAuctions([initialEvent]);
+          return null;
+        }
+
         // If already live, simply return the live room so user can enter immediately
         if (initialEvent.status === 'live' && initialEvent.liveRoomId) {
           const liveRoomSnap = await getDoc(doc(db, 'rooms', initialEvent.liveRoomId));
@@ -887,7 +994,7 @@ export const eventService = {
             return null;
           }
 
-          if (currentEvent.status !== 'booking_open') return null;
+          if (currentEvent.status !== 'booking_open' || isMiniAuctionExpired(currentEvent)) return null;
 
           const seats = currentEvent.seats || {};
           const activeTeamsMap = new Map<IplTeamCode, EventTicketSlot[]>();

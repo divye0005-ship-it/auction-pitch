@@ -22,9 +22,12 @@ import {
 import { EventTicketSlot, IplTeamCode, Room, TournamentEventDoc, UserProfile } from '../types';
 import { ADMIN_EMAILS, AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import {
+  MINI_AUCTION_EXPIRY_MS,
   eventService,
   formatEventStartLabel,
   getEventWaveMetrics,
+  getMiniAuctionExpiryTimeMs,
+  isMiniAuctionExpired,
 } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 
@@ -101,6 +104,21 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
     loadData();
   }, []);
 
+  // Live check (zero Firestore reads) to remove & clean up expired Mini Auctions 2 hrs after start time
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setEvents((prev) => {
+        const now = Date.now();
+        const expired = prev.filter((ev) => isMiniAuctionExpired(ev, now));
+        if (expired.length === 0) return prev;
+        void eventService.cleanupExpiredMiniAuctions(expired);
+        const expiredIds = new Set(expired.map((ev) => ev.eventId));
+        return prev.filter((ev) => !expiredIds.has(ev.eventId));
+      });
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const handleSelectEventForReview = async (eventId: string) => {
     setSelectedEventId(eventId);
     try {
@@ -158,6 +176,10 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
     const parsedDate = new Date(scheduleDateTime);
     if (Number.isNaN(parsedDate.getTime())) {
       onNotify('Please pick a valid date & time to schedule the auction.');
+      return;
+    }
+    if (auctionType === 'mini' && parsedDate.getTime() + MINI_AUCTION_EXPIRY_MS <= Date.now()) {
+      onNotify('Mini Auctions auto-delete 2 hours after start time. Please pick a current or upcoming time.');
       return;
     }
     setSubmittingAction('schedule');
@@ -535,6 +557,11 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
               onChange={(e) => setScheduleDateTime(e.target.value)}
               className="w-full px-3 py-2.5 rounded-xl bg-black/50 border border-white/15 focus:border-cyan-400 outline-none text-xs font-semibold text-white [color-scheme:dark]"
             />
+            {auctionType === 'mini' && (
+              <p className="text-[10px] text-cyan-300/80 mt-1">
+                Auto-deletes 2 hrs after start time (e.g., 6:00 PM removes at 8:00 PM).
+              </p>
+            )}
           </div>
         </div>
 
@@ -693,6 +720,18 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
                       <Clock className="w-3 h-3" />
                       {formatEventStartLabel(ev.startTimeIso)}
                     </span>
+                    {(() => {
+                      const expiryMs = getMiniAuctionExpiryTimeMs(ev);
+                      if (!expiryMs) return null;
+                      return (
+                        <>
+                          <span>·</span>
+                          <span className="text-rose-300/90 font-semibold">
+                            Auto-deletes {formatEventStartLabel(new Date(expiryMs).toISOString())}
+                          </span>
+                        </>
+                      );
+                    })()}
                     <span>·</span>
                     <span className="text-slate-300">Prize: {ev.prizeLabel}</span>
                     <span>·</span>

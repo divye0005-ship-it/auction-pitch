@@ -24,6 +24,7 @@ import {
   getEventWaveMetrics,
   getTeamAvailability,
   getUserTicketInEvent,
+  isMiniAuctionExpired,
 } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 import MiniAuctionCheckoutModal from './MiniAuctionCheckoutModal';
@@ -120,6 +121,19 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     return () => window.clearInterval(id);
   }, []);
 
+  // Auto-remove & delete Mini Auctions as soon as 2 hours pass after their scheduled start time (e.g. 6 PM -> 8 PM)
+  useEffect(() => {
+    if (pinnedEvents.length === 0) return;
+    const expired = pinnedEvents.filter((ev) => isMiniAuctionExpired(ev, nowTick));
+    if (expired.length === 0) return;
+
+    const expiredIds = new Set(expired.map((ev) => ev.eventId));
+    setPinnedEvents((prev) => prev.filter((ev) => !expiredIds.has(ev.eventId)));
+    setActiveModalEventId((prev) => (prev && expiredIds.has(prev) ? null : prev));
+    setCheckoutTeam((prev) => (prev && expiredIds.has(prev.eventId) ? null : prev));
+    void eventService.cleanupExpiredMiniAuctions(expired);
+  }, [nowTick, pinnedEvents]);
+
   // Automatically start scheduled auctions the exact moment their scheduled time arrives
   useEffect(() => {
     if (!user?.uid || pinnedEvents.length === 0) return;
@@ -127,6 +141,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
     for (const ev of pinnedEvents) {
       if (ev.status !== 'booking_open') continue;
+      if (isMiniAuctionExpired(ev, nowTick)) continue;
       if (autoStartedIdsRef.current.has(ev.eventId)) continue;
 
       const startMs = getEventStartTimeMs(ev);
@@ -242,8 +257,9 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
   // Guarantee IPL Mega Auction (₹9) is ALWAYS prioritized and shown within maxDisplay (max 3 on Play tab)
   const displayedPinnedEvents = (() => {
-    const megaEvents = pinnedEvents.filter((e) => e.auctionType === 'mega' || e.dealPrice > 0);
-    const otherEvents = pinnedEvents.filter((e) => !(e.auctionType === 'mega' || e.dealPrice > 0));
+    const activeEvents = pinnedEvents.filter((e) => !isMiniAuctionExpired(e, nowTick));
+    const megaEvents = activeEvents.filter((e) => e.auctionType === 'mega' || e.dealPrice > 0);
+    const otherEvents = activeEvents.filter((e) => !(e.auctionType === 'mega' || e.dealPrice > 0));
     const ordered = [...megaEvents, ...otherEvents];
     return typeof maxDisplay === 'number' && maxDisplay > 0 ? ordered.slice(0, maxDisplay) : ordered;
   })();
