@@ -8,9 +8,10 @@ interface ChatPanelProps {
   roomId: string;
   userId: string;
   userName: string;
+  hasOtherHumans?: boolean;
 }
 
-const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
+const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOtherHumans = true }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
@@ -25,31 +26,52 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
 
-  const prevCountRef = useRef(0);
+  const hasInitializedRef = useRef(false);
+  const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const previewTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reactionTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const isLocalRoomId = roomId.startsWith('solo_') || roomId.startsWith('local_');
+  const shouldListen = isLocalRoomId || hasOtherHumans || isOpen;
 
   useEffect(() => {
-    // Save Firestore reads & real-time push quota: only attach cloud chat listener when user opens Chat
-    if (!isLocalRoomId && !isOpen) {
-      return;
-    }
-    prevCountRef.current = 0;
+    hasInitializedRef.current = false;
+    seenMessageIdsRef.current = new Set();
+    setUnreadCount(0);
+    setPreviewMessage(null);
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!shouldListen) return;
+
     const unsubscribe = dbService.subscribeToMessages(roomId, (msgs) => {
-      const lastMsg = msgs[msgs.length - 1];
-      
-      // Only show preview and count if it's a new incoming message and not from current user
-      if (msgs.length > prevCountRef.current && lastMsg && lastMsg.userId !== userIdRef.current) {
-        if (!isOpenRef.current) {
-          setUnreadCount(prev => prev + 1);
-          setPreviewMessage(lastMsg);
-          if (previewTimeoutRef.current) clearTimeout(previewTimeoutRef.current);
-          previewTimeoutRef.current = setTimeout(() => setPreviewMessage(null), 2000);
-        }
+      if (!hasInitializedRef.current) {
+        hasInitializedRef.current = true;
+        msgs.forEach((m, idx) => {
+          seenMessageIdsRef.current.add(m.id || `${m.userId}_${idx}_${m.text}`);
+        });
+        setMessages(msgs);
+        return;
       }
-      prevCountRef.current = msgs.length;
+
+      const newlyArrived: Message[] = [];
+      msgs.forEach((m, idx) => {
+        const key = m.id || `${m.userId}_${idx}_${m.text}`;
+        if (!seenMessageIdsRef.current.has(key)) {
+          seenMessageIdsRef.current.add(key);
+          newlyArrived.push(m);
+        }
+      });
+
+      const fromOthers = newlyArrived.filter((m) => m.userId !== userIdRef.current);
+      if (fromOthers.length > 0 && !isOpenRef.current) {
+        const latestMsg = fromOthers[fromOthers.length - 1];
+        setUnreadCount((prev) => prev + fromOthers.length);
+        setPreviewMessage(latestMsg);
+        if (previewTimeoutRef.current) clearTimeout(previewTimeoutRef.current);
+        previewTimeoutRef.current = setTimeout(() => setPreviewMessage(null), 3000);
+      }
+
       setMessages(msgs);
     });
     return () => {
@@ -58,7 +80,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
       reactionTimeoutsRef.current.forEach(clearTimeout);
       reactionTimeoutsRef.current = [];
     };
-  }, [roomId, isOpen, isLocalRoomId]);
+  }, [roomId, shouldListen]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -135,6 +157,8 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
       <AnimatePresence>
         {!isOpen && (
           <motion.button
+            type="button"
+            aria-label={unreadCount > 0 ? `Open Chat (${unreadCount} unread messages)` : 'Open Chat'}
             initial={{ scale: 0, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
@@ -143,17 +167,27 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName }) => {
               setUnreadCount(0);
               setPreviewMessage(null);
             }}
-            className="fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full glass-dark border-cyan-400/30 text-cyan-400 shadow-[0_0_30px_rgba(34,211,238,0.2)] flex items-center justify-center hover:scale-110 active:scale-95 transition-all group overflow-hidden"
+            className={`fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full glass-dark text-cyan-400 shadow-[0_0_30px_rgba(34,211,238,0.22)] flex flex-col items-center justify-center gap-0.5 hover:scale-110 active:scale-95 transition-all group cursor-pointer border ${
+              unreadCount > 0 ? 'border-red-500/70 shadow-[0_0_28px_rgba(239,68,68,0.4)]' : 'border-cyan-400/35'
+            }`}
           >
-            <div className="absolute inset-0 bg-gradient-to-br from-cyan-400/10 to-purple-600/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <MessageSquare className="w-6 h-6 relative z-10" />
+            <span className="absolute inset-0 rounded-full overflow-hidden pointer-events-none">
+              <span className="absolute inset-0 bg-gradient-to-br from-cyan-400/10 to-purple-600/10 opacity-0 group-hover:opacity-100 transition-opacity" />
+            </span>
+            <MessageSquare className="w-5 h-5 relative z-10" />
+            <span className="text-[9px] font-black uppercase tracking-wider leading-none text-cyan-300 relative z-10">
+              Chat
+            </span>
             {unreadCount > 0 && (
-              <motion.span 
+              <motion.span
                 initial={{ scale: 0 }}
                 animate={{ scale: 1 }}
-                className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-black w-5 h-5 rounded-full flex items-center justify-center border-2 border-slate-950 shadow-lg z-20"
+                className="absolute -top-1 -right-1 z-20 flex items-center justify-center"
               >
-                {unreadCount}
+                <span className="animate-ping absolute inline-flex h-5 w-5 rounded-full bg-red-500 opacity-75" />
+                <span className="relative bg-red-500 text-white text-[10px] font-black min-w-[20px] h-5 px-1 rounded-full flex items-center justify-center border-2 border-slate-950 shadow-[0_0_10px_rgba(239,68,68,0.9)]">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
               </motion.span>
             )}
           </motion.button>

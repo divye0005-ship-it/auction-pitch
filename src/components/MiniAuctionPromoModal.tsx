@@ -100,23 +100,25 @@ const MiniAuctionPromoModal: React.FC<MiniAuctionPromoModalProps> = ({
             </div>
           </div>
 
-          {/* Countdown Strip */}
-          <div className="grid grid-cols-4 gap-2 tabular-nums">
-            {[
-              { label: 'Days', value: pad(countdown.days) },
-              { label: 'Hrs', value: pad(countdown.hours) },
-              { label: 'Min', value: pad(countdown.minutes) },
-              { label: 'Sec', value: pad(countdown.seconds) },
-            ].map((u) => (
-              <div
-                key={u.label}
-                className="p-2.5 rounded-xl bg-black/60 border border-white/10 text-center"
-              >
-                <div className="text-lg font-black text-white leading-none">{u.value}</div>
-                <div className="text-[10px] text-slate-400 mt-1">{u.label}</div>
-              </div>
-            ))}
-          </div>
+          {/* Countdown Strip (shown only while upcoming) */}
+          {!countdown.isLiveTime && (
+            <div className="grid grid-cols-4 gap-2 tabular-nums">
+              {[
+                { label: 'Days', value: pad(countdown.days) },
+                { label: 'Hrs', value: pad(countdown.hours) },
+                { label: 'Min', value: pad(countdown.minutes) },
+                { label: 'Sec', value: pad(countdown.seconds) },
+              ].map((u) => (
+                <div
+                  key={u.label}
+                  className="p-2.5 rounded-xl bg-black/60 border border-white/10 text-center"
+                >
+                  <div className="text-lg font-black text-white leading-none">{u.value}</div>
+                  <div className="text-[10px] text-slate-400 mt-1">{u.label}</div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Offline Delhi Event Spotlight Strip */}
           {onBookOfflineEvent && (

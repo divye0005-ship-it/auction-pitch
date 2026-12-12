@@ -158,7 +158,17 @@ function buildLegalSchema(page: LegalPageData, canonicalUrl: string): Record<str
   };
 }
 
-function buildPageNoscriptHtml(page: SeoPageData): string {
+function wrapVisiblePrerenderShell(innerHtml: string): string {
+  return `<div id="root"><div style="min-height:100vh;background:#07090e;color:#f8fafc;font-family:system-ui,-apple-system,sans-serif;padding:32px 20px;max-width:960px;margin:0 auto;line-height:1.65">${innerHtml}</div></div>`;
+}
+
+function buildPageInnerHtml(page: SeoPageData): string {
+  const quickFactsHtml = page.quickFacts?.length
+    ? `\n      <ul>${page.quickFacts
+        .map((f) => `<li><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.value)}</li>`)
+        .join('')}</ul>`
+    : '';
+
   const highlightsHtml = page.keyHighlights
     .map((h) => `<li><strong>${escapeHtml(h.title)}:</strong> ${escapeHtml(h.description)}</li>`)
     .join('\n          ');
@@ -193,39 +203,40 @@ function buildPageNoscriptHtml(page: SeoPageData): string {
 
   const relatedHtml = page.relatedSlugs
     .filter((slug) => Boolean(SEO_PAGES[slug]))
-    .map((slug) => `<li><a href="${escapeHtml(slug)}">${escapeHtml(SEO_PAGES[slug].h1)}</a></li>`)
+    .map((slug) => `<li><a href="${escapeHtml(slug)}" style="color:#22d3ee">${escapeHtml(SEO_PAGES[slug].h1)}</a></li>`)
     .join('\n          ');
 
-  return `<noscript>
-      <main>
-        <h1>${escapeHtml(page.h1)}</h1>
-        <p>${escapeHtml(page.introLead)}</p>
-        <p>${escapeHtml(page.introDescription)}</p>
-        <p><a href="/">Play Auction Pitch Free Online</a></p>
+  return `<main>
+        <p><a href="/" style="color:#22d3ee;font-weight:700">Auction Pitch</a> · <a href="/cricket-auction-hub" style="color:#22d3ee">All Cricket Auction Guides</a></p>
+        <h1 style="font-size:2rem;font-weight:900;margin:12px 0">${escapeHtml(page.h1)}</h1>
+        <p style="font-size:1.1rem;color:#cbd5e1">${escapeHtml(page.introLead)}</p>
+        <p style="color:#94a3b8">${escapeHtml(page.introDescription)}</p>
+        <p><a href="/" style="color:#22d3ee;font-weight:800">Play Auction Pitch Free Online →</a></p>${quickFactsHtml}
         <h2>Key Features</h2>
         <ul>
           ${highlightsHtml}
         </ul>${stepsHtml}${tableHtml}
         ${sectionsHtml}
+        <h2>Pro Strategy Tip: ${escapeHtml(page.tacticalTip.title)}</h2>
+        <p>${escapeHtml(page.tacticalTip.advice)}</p>
         <h2>Frequently Asked Questions</h2>
         ${faqsHtml}
-        <nav>
+        <nav aria-label="Related Guides">
           <h2>Related Guides &amp; Site Info</h2>
           <ul>
-            <li><a href="/cricket-auction-hub">Cricket Auction Hub</a></li>
+            <li><a href="/cricket-auction-hub" style="color:#22d3ee">Cricket Auction Hub</a></li>
             ${relatedHtml}
-            <li><a href="/about">About Auction Pitch</a></li>
-            <li><a href="/privacy-policy">Privacy Policy</a></li>
-            <li><a href="/terms-of-service">Terms of Service</a></li>
-            <li><a href="/disclaimer">Disclaimer</a></li>
-            <li><a href="/contact">Contact Us</a></li>
+            <li><a href="/about" style="color:#94a3b8">About Auction Pitch</a></li>
+            <li><a href="/privacy-policy" style="color:#94a3b8">Privacy Policy</a></li>
+            <li><a href="/terms-of-service" style="color:#94a3b8">Terms of Service</a></li>
+            <li><a href="/disclaimer" style="color:#94a3b8">Disclaimer</a></li>
+            <li><a href="/contact" style="color:#94a3b8">Contact Us</a></li>
           </ul>
         </nav>
-      </main>
-    </noscript>`;
+      </main>`;
 }
 
-function buildLegalNoscriptHtml(page: LegalPageData): string {
+function buildLegalInnerHtml(page: LegalPageData): string {
   const sectionsHtml = page.sections
     .map((sec) => {
       const paras = sec.paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join('\n      ');
@@ -236,53 +247,122 @@ function buildLegalNoscriptHtml(page: LegalPageData): string {
     })
     .join('\n      ');
 
-  return `<noscript>
-      <main>
-        <h1>${escapeHtml(page.h1)}</h1>
+  return `<main>
+        <p><a href="/" style="color:#22d3ee;font-weight:700">Auction Pitch Home</a></p>
+        <h1 style="font-size:2rem;font-weight:900;margin:12px 0">${escapeHtml(page.h1)}</h1>
         <p>Last Updated: ${escapeHtml(page.lastUpdated)}</p>
         <p>${escapeHtml(page.intro)}</p>
         ${sectionsHtml}
-        <nav>
+        <nav aria-label="Site Navigation">
           <ul>
-            <li><a href="/">Home – Play Auction Pitch</a></li>
-            <li><a href="/cricket-auction-hub">Cricket Auction Hub</a></li>
-            <li><a href="/about">About</a></li>
-            <li><a href="/privacy-policy">Privacy Policy</a></li>
-            <li><a href="/terms-of-service">Terms of Service</a></li>
-            <li><a href="/disclaimer">Disclaimer</a></li>
-            <li><a href="/contact">Contact</a></li>
+            <li><a href="/" style="color:#22d3ee">Home – Play Auction Pitch</a></li>
+            <li><a href="/cricket-auction-hub" style="color:#22d3ee">Cricket Auction Hub</a></li>
+            <li><a href="/about" style="color:#94a3b8">About</a></li>
+            <li><a href="/privacy-policy" style="color:#94a3b8">Privacy Policy</a></li>
+            <li><a href="/terms-of-service" style="color:#94a3b8">Terms of Service</a></li>
+            <li><a href="/disclaimer" style="color:#94a3b8">Disclaimer</a></li>
+            <li><a href="/contact" style="color:#94a3b8">Contact</a></li>
           </ul>
         </nav>
-      </main>
-    </noscript>`;
+      </main>`;
 }
 
-function buildHubNoscriptHtml(): string {
+function buildHubInnerHtml(): string {
   const categoryHtml = SEO_CATEGORIES.map((cat) => {
     const items = cat.slugs
       .filter((slug) => Boolean(SEO_PAGES[slug]))
-      .map((slug) => `<li><a href="${escapeHtml(slug)}">${escapeHtml(SEO_PAGES[slug].title)}</a></li>`)
+      .map((slug) => `<li><a href="${escapeHtml(slug)}" style="color:#22d3ee">${escapeHtml(SEO_PAGES[slug].title)}</a></li>`)
       .join('\n          ');
     return `<h2>${escapeHtml(cat.name)}</h2>\n      <p>${escapeHtml(cat.description)}</p>\n      <ul>\n        ${items}\n      </ul>`;
   }).join('\n      ');
 
-  return `<noscript>
-      <main>
-        <h1>IPL Cricket Auction &amp; Strategy Hub</h1>
-        <p>Explore all ${SEO_SLUGS.length} free IPL &amp; cricket auction game guides, live bidding tactics, team-building blueprints, and multiplayer walkthroughs on Auction Pitch.</p>
-        <p><a href="/">Play Auction Pitch Free Online</a></p>
+  return `<main>
+        <h1 style="font-size:2rem;font-weight:900;margin:12px 0">IPL Cricket Auction &amp; Strategy Hub</h1>
+        <p>Explore all ${SEO_SLUGS.length} free IPL &amp; cricket auction game guides, live bidding tactics, team-building blueprints, offline Delhi event details, and multiplayer walkthroughs on Auction Pitch.</p>
+        <p><a href="/" style="color:#22d3ee;font-weight:800">Play Auction Pitch Free Online →</a></p>
         ${categoryHtml}
-        <nav>
+        <nav aria-label="Legal & Info">
           <ul>
-            <li><a href="/about">About</a></li>
-            <li><a href="/privacy-policy">Privacy Policy</a></li>
-            <li><a href="/terms-of-service">Terms of Service</a></li>
-            <li><a href="/disclaimer">Disclaimer</a></li>
-            <li><a href="/contact">Contact</a></li>
+            <li><a href="/about" style="color:#94a3b8">About</a></li>
+            <li><a href="/privacy-policy" style="color:#94a3b8">Privacy Policy</a></li>
+            <li><a href="/terms-of-service" style="color:#94a3b8">Terms of Service</a></li>
+            <li><a href="/disclaimer" style="color:#94a3b8">Disclaimer</a></li>
+            <li><a href="/contact" style="color:#94a3b8">Contact</a></li>
           </ul>
         </nav>
-      </main>
-    </noscript>`;
+      </main>`;
+}
+
+function buildHomepageInnerHtml(): string {
+  const links = SEO_SLUGS.map(
+    (slug) => `<li><a href="${escapeHtml(slug)}" style="color:#22d3ee">${escapeHtml(SEO_PAGES[slug].title)}</a></li>`
+  ).join('\n          ');
+
+  return `<main>
+        <h1 style="font-size:2rem;font-weight:900;margin:12px 0">Auction Pitch – Free Online IPL &amp; Cricket Auction Game</h1>
+        <p>Play the free real-time multiplayer IPL auction game and cricket auction simulator in your browser. Bid live with a ₹100 Cr or ₹125 Cr purse against friends or smart AI bots with zero download required.</p>
+        <h2>Top Features of Auction Pitch</h2>
+        <ul>
+          <li>Real-time multiplayer private rooms with 6-character WhatsApp share codes and live room chat</li>
+          <li>Daily Free IPL Mini Auctions and highlighted ₹9 IPL Mega Auctions with exciting prizes</li>
+          <li>Instant Free Solo mode against 9 smart budget-aware IPL franchise AI teams</li>
+          <li>Auction Pitch Presents REAL AUCTION – Offline IPL-Style Event in Delhi (Tentative 27 December, Venue revealing soon) organized by Divye Lalwani (Founder of numystic.in), ₹999 tickets with 100% Refund Guarantee</li>
+        </ul>
+        <nav aria-label="Explore Auction Pitch Guides">
+          <h2>Explore All IPL Auction Guides &amp; Offline Event Pages</h2>
+          <ul>
+            <li><a href="/cricket-auction-hub" style="color:#22d3ee">IPL Cricket Auction Master Hub</a></li>
+            ${links}
+            <li><a href="/about" style="color:#94a3b8">About Auction Pitch</a></li>
+            <li><a href="/privacy-policy" style="color:#94a3b8">Privacy Policy</a></li>
+            <li><a href="/terms-of-service" style="color:#94a3b8">Terms of Service</a></li>
+            <li><a href="/disclaimer" style="color:#94a3b8">Disclaimer</a></li>
+            <li><a href="/contact" style="color:#94a3b8">Contact Us</a></li>
+          </ul>
+        </nav>
+      </main>`;
+}
+
+function buildGeneratedSitemapXml(): string {
+  const today = new Date().toISOString().slice(0, 10);
+  const urls: Array<{ loc: string; changefreq: string; priority: string }> = [
+    { loc: `${BASE_URL}/`, changefreq: 'daily', priority: '1.0' },
+    { loc: `${BASE_URL}/cricket-auction-hub`, changefreq: 'weekly', priority: '0.9' },
+  ];
+
+  for (const slug of SEO_SLUGS) {
+    const clean = slug.replace(/^\/+|\/+$/g, '');
+    if (!clean) continue;
+    const page = SEO_PAGES[slug];
+    const priority = page?.isOfflineEventPage
+      ? '0.95'
+      : ['/ipl-auction-2026', '/ipl-mock-auction-online', '/ipl-auction-game-with-friends', '/ipl-2026-mega-auction-simulator', '/ipl-auction-game', '/cricket-auction-game'].includes(slug)
+        ? '0.95'
+        : '0.85';
+    urls.push({
+      loc: `${BASE_URL}/${clean}`,
+      changefreq: page?.isOfflineEventPage ? 'daily' : 'weekly',
+      priority,
+    });
+  }
+
+  for (const legal of Object.values(LEGAL_PAGES)) {
+    const clean = legal.slug.replace(/^\/+|\/+$/g, '');
+    if (!clean) continue;
+    urls.push({
+      loc: `${BASE_URL}/${clean}`,
+      changefreq: 'monthly',
+      priority: clean === 'about' ? '0.75' : '0.6',
+    });
+  }
+
+  const entries = urls
+    .map(
+      (u) => `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+    )
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;
 }
 
 function injectAdSenseAccountMeta(html: string, clientId: string): string {
@@ -302,7 +382,7 @@ function injectRouteSeo(
     canonicalUrl: string;
     ogImage?: string;
     schema: Record<string, unknown>;
-    noscriptHtml: string;
+    innerHtml: string;
   }
 ): string {
   const safeTitle = escapeHtml(opts.title);
@@ -355,7 +435,9 @@ function injectRouteSeo(
     /<script\s+type="application\/ld\+json">[\s\S]*?<\/script>/i,
     () => `<script type="application/ld+json">\n    ${schemaJson}\n    </script>`
   );
-  html = html.replace(/<noscript>[\s\S]*?<\/noscript>/i, () => opts.noscriptHtml);
+  // Inject visible semantic HTML directly inside <div id="root"> so Googlebot crawls full content on byte 1
+  html = html.replace(/<div\s+id="root"><\/div>/i, () => wrapVisiblePrerenderShell(opts.innerHtml));
+  html = html.replace(/<noscript>[\s\S]*?<\/noscript>/i, () => `<noscript>${opts.innerHtml}</noscript>`);
 
   return html;
 }
@@ -384,12 +466,18 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
       // If VITE_ADSENSE_CLIENT_ID is set, inject official AdSense account meta tag and populate dist/ads.txt
       if (validClientId) {
         baseHtml = injectAdSenseAccountMeta(baseHtml, validClientId);
-        fs.writeFileSync(indexPath, baseHtml, 'utf-8');
 
         const publisherId = validClientId.replace(/^ca-/, '');
         const adsTxtContent = `google.com, ${publisherId}, DIRECT, f08c47fec0942fa0\n`;
         fs.writeFileSync(path.join(outDir, 'ads.txt'), adsTxtContent, 'utf-8');
       }
+
+      // 0. Inject visible prerendered HTML into homepage dist/index.html so Googlebot crawls every internal link immediately
+      const homepageHtml = baseHtml.replace(
+        /<div\s+id="root"><\/div>/i,
+        () => wrapVisiblePrerenderShell(buildHomepageInnerHtml())
+      );
+      fs.writeFileSync(indexPath, homepageHtml, 'utf-8');
 
       // 1. Emit static HTML for /cricket-auction-hub
       const hubCanonical = `${BASE_URL}/cricket-auction-hub`;
@@ -422,7 +510,7 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
         description: hubDesc,
         canonicalUrl: hubCanonical,
         schema: hubSchema,
-        noscriptHtml: buildHubNoscriptHtml(),
+        innerHtml: buildHubInnerHtml(),
       });
       fs.writeFileSync(path.join(outDir, 'cricket-auction-hub.html'), hubHtml, 'utf-8');
 
@@ -438,7 +526,7 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
           canonicalUrl,
           ogImage: page.isOfflineEventPage ? `${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}` : undefined,
           schema: buildPageSchema(page, canonicalUrl),
-          noscriptHtml: buildPageNoscriptHtml(page),
+          innerHtml: buildPageInnerHtml(page),
         });
 
         fs.writeFileSync(path.join(outDir, `${cleanSlug}.html`), pageHtml, 'utf-8');
@@ -455,11 +543,14 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
           description: legalPage.metaDescription,
           canonicalUrl,
           schema: buildLegalSchema(legalPage, canonicalUrl),
-          noscriptHtml: buildLegalNoscriptHtml(legalPage),
+          innerHtml: buildLegalInnerHtml(legalPage),
         });
 
         fs.writeFileSync(path.join(outDir, `${cleanSlug}.html`), legalHtml, 'utf-8');
       }
+
+      // 4. Emit always-synced sitemap.xml covering homepage, hub, all SEO pages, and all legal pages
+      fs.writeFileSync(path.join(outDir, 'sitemap.xml'), buildGeneratedSitemapXml(), 'utf-8');
     },
   };
 }

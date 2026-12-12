@@ -11,6 +11,7 @@ service cloud.firestore {
     // Collection: rooms/{roomId}/messages/{messageId}
     // Collection: events/{eventId} (Public, PII-free seat availability doc)
     // Collection: eventBookings/{bookingId} (Private payment claims: owner + admin only)
+    // Collection: presence/{userId} (Live online user heartbeat: owner write, admin read)
     //
     // ===============================================================
 
@@ -146,6 +147,13 @@ service cloud.firestore {
              data.amountPaid == getAfter(/databases/$(database)/documents/events/$(data.eventId)).data.dealPrice &&
              data.status in ['approved', 'pending_review'] &&
              data.claimedAt is number;
+    }
+
+    function isValidPresence(data) {
+      return hasOnlyAllowedFields(data, ['uid', 'inRoom', 'lastActiveAt']) &&
+             data.uid is string && data.uid == request.auth.uid &&
+             data.inRoom is bool &&
+             data.lastActiveAt is number;
     }
 
     // ===============================================================
@@ -322,6 +330,13 @@ service cloud.firestore {
       allow get, list: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
       allow create: if isAuthenticated() && isValidId(bookingId) && isValidEventBookingCreate(request.resource.data);
       allow update, delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Live online user presence heartbeats (admin-only reads for live player count, owner-only writes)
+    match /presence/{userId} {
+      allow read: if isAdmin();
+      allow create, update: if isOwner(userId) && isValidId(userId) && isValidPresence(request.resource.data);
+      allow delete: if (isOwner(userId) || isAdmin()) && isValidId(userId);
     }
 
     // Health / connection test rule

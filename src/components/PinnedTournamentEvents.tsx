@@ -28,6 +28,7 @@ import {
 } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 import MiniAuctionCheckoutModal from './MiniAuctionCheckoutModal';
+import { sanitizeUserError } from '../lib/errorMessages';
 
 interface PinnedTournamentEventsProps {
   user: UserProfile | null;
@@ -83,9 +84,12 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     slotNumber: 1 | 2;
   } | null>(null);
 
-  const loadEvents = async (force = false, includeUserBookings = false) => {
+  const loadEvents = async (
+    force = false,
+    includeUserBookings = false
+  ): Promise<TournamentEventDoc[]> => {
     if (force && Date.now() - lastManualRefreshRef.current < 5000) {
-      return;
+      return pinnedEvents;
     }
     if (force) lastManualRefreshRef.current = Date.now();
     setRefreshing(true);
@@ -96,20 +100,24 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         const myHistory = await eventService.getUserBookings(user.uid, force);
         setUserBookings(myHistory);
       }
+      return list;
     } finally {
       setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    // Only read pinned events (cached 5m); defer userBookings read until a user opens an event modal
+    // Only read pinned events (cached 15m); defer userBookings read until a user opens an event modal
     loadEvents(false, false);
   }, [user?.uid]);
 
   useEffect(() => {
     if (openSelectorSignal > 0) {
-      loadEvents(false, true).then(() => {
-        setActiveModalEventId((prev) => prev || pinnedEvents[0]?.eventId || MINI_AUCTION_CONFIG.eventId);
+      loadEvents(false, true).then((list) => {
+        const firstId = list[0]?.eventId || null;
+        if (firstId) {
+          setActiveModalEventId((prev) => prev || firstId);
+        }
       });
     }
   }, [openSelectorSignal]);
@@ -229,7 +237,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         )}.`
       );
     } catch (err: any) {
-      onNotify?.(err?.message || 'Could not claim free pass right now. Please try again.');
+      const { message } = sanitizeUserError(
+        err,
+        'Could not claim free pass right now. Please try again.'
+      );
+      onNotify?.(message);
     } finally {
       setClaimingFreeTeam(null);
     }

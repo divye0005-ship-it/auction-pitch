@@ -23,17 +23,20 @@ import {
 } from '../types';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
 import { safeGetItem, safeJsonParse, safeSetItem } from '../lib/safeRuntime';
-import { dbService } from './dbService';
+import { dbService, isCircuitBreakerActive, tripCircuitBreaker } from './dbService';
+import { isQuotaExceededError } from '../lib/errorMessages';
 
-const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v4';
-const EVENT_CACHE_TTL_MS = 5 * 60 * 1000; // 5-minute cache keeps reads ultra-low across tab switches
-const USER_BOOKINGS_CACHE_TTL_MS = 10 * 60 * 1000; // 10-minute cache per user
+const EVENTS_LIST_CACHE_KEY = 'auctionpitch_pinned_events_cache_v5';
+const EVENT_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute cache cuts repeat event reads by 3x while instant local updates keep UI live
+const USER_BOOKINGS_CACHE_TTL_MS = 15 * 60 * 1000; // 15-minute cache per user
+const ENDED_LEGACY_EVENT_ID = MINI_AUCTION_CONFIG.eventId; // 12 Dec 12:00 PM Mega Auction (ended)
 
 export const MINI_AUCTION_EXPIRY_MS = 2 * 60 * 60 * 1000; // Auto-delete mini auctions 2 hours after scheduled start time
 
 let memoryEventsCache: { data: TournamentEventDoc[]; fetchedAt: number } | null = null;
 let inFlightEventsFetch: Promise<TournamentEventDoc[]> | null = null;
 const attemptedExpiredDeletes = new Set<string>();
+let attemptedLegacyEventDelete = false;
 const userBookingsCache = new Map<string, { data: EventTicketSlot[]; fetchedAt: number }>();
 const inFlightUserBookings = new Map<string, Promise<EventTicketSlot[]>>();
 const inFlightAutoStarts = new Map<
@@ -323,7 +326,7 @@ function saveEventsCache(events: TournamentEventDoc[]) {
 }
 
 function upsertEventInCache(updated: TournamentEventDoc) {
-  const existing = memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
+  const existing = memoryEventsCache?.data || [];
   const idx = existing.findIndex((e) => e.eventId === updated.eventId);
   const next =
     idx >= 0
@@ -400,21 +403,51 @@ export const eventService = {
   },
 
   /**
-   * Fetches all active tournament events (1 bounded Firestore query, 5m cache + deduplication).
-   * Always guarantees the default IPL Mega Auction 2026 doc is present if Firestore has no events yet,
-   * and automatically strips & deletes Mini Auctions 2 hours after their scheduled start time.
+   * One-time cleanup for the ended 12 Dec 12:00 PM Mega Auction doc (`events/ipl-mini-auction-2026`)
+   * and its room (`rooms/MINI26`) when an admin visits.
+   */
+  async cleanupEndedLegacyEvent(): Promise<void> {
+    if (attemptedLegacyEventDelete) return;
+    if (!auth.currentUser || !isAdminEmail(auth.currentUser.email)) return;
+    attemptedLegacyEventDelete = true;
+
+    try {
+      await deleteDoc(doc(db, 'rooms', MINI_AUCTION_CONFIG.liveRoomCode));
+    } catch {
+      // Ignore if already deleted or never created
+    }
+    try {
+      await deleteDoc(doc(db, 'events', ENDED_LEGACY_EVENT_ID));
+    } catch {
+      // Ignore if already deleted
+    }
+  },
+
+  /**
+   * Fetches all active tournament events (1 bounded Firestore query, 15m cache + deduplication).
+   * Filters out the ended 12 Dec 12 PM legacy Mega Auction and automatically deletes expired Mini Auctions
+   * 2 hours after their scheduled start time.
    */
   async getAllEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
     const now = Date.now();
     const pruneExpired = (list: TournamentEventDoc[]): TournamentEventDoc[] => {
       const active: TournamentEventDoc[] = [];
       const expired: TournamentEventDoc[] = [];
+      let sawEndedLegacy = false;
       for (const ev of list) {
+        if (ev.eventId === ENDED_LEGACY_EVENT_ID) {
+          sawEndedLegacy = true;
+          continue;
+        }
         if (isMiniAuctionExpired(ev, now)) {
           expired.push(ev);
         } else {
           active.push(ev);
         }
+      }
+      if (sawEndedLegacy) {
+        removeEventFromCache(ENDED_LEGACY_EVENT_ID);
+        void this.cleanupEndedLegacyEvent();
       }
       if (expired.length > 0) {
         void this.cleanupExpiredMiniAuctions(expired);
@@ -431,7 +464,7 @@ export const eventService = {
         safeGetItem(EVENTS_LIST_CACHE_KEY),
         null
       );
-      if (persisted?.data?.length && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
+      if (persisted && Array.isArray(persisted.data) && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
         const activeCached = pruneExpired(persisted.data);
         memoryEventsCache = { data: activeCached, fetchedAt: persisted.fetchedAt };
         if (activeCached.length !== persisted.data.length) {
@@ -441,30 +474,32 @@ export const eventService = {
       }
     }
 
+    if (isCircuitBreakerActive() && !forceRefresh) {
+      const fallback = memoryEventsCache?.data || [];
+      return pruneExpired(fallback);
+    }
+
     if (inFlightEventsFetch && !forceRefresh) {
       return inFlightEventsFetch;
     }
 
     inFlightEventsFetch = (async () => {
       try {
-        const snap = await getDocs(query(collection(db, 'events'), limit(20)));
+        const snap = await getDocs(query(collection(db, 'events'), limit(10)));
         const loaded: TournamentEventDoc[] = snap.docs.map((d) =>
           normalizeEventDoc(d.data() as Partial<TournamentEventDoc>, d.id)
         );
 
         const activeLoaded = pruneExpired(loaded);
-
-        const hasDefault = activeLoaded.some((e) => e.eventId === MINI_AUCTION_CONFIG.eventId);
-        if (!hasDefault) {
-          activeLoaded.push(buildDefaultMiniEventDoc());
-        }
-
         const sorted = sortEventsForDisplay(activeLoaded);
         saveEventsCache(sorted);
         return sorted;
       } catch (err) {
-        console.warn('Could not load tournament events, using cached/default state:', err);
-        const fallback = memoryEventsCache?.data || [buildDefaultMiniEventDoc()];
+        if (isQuotaExceededError(err)) {
+          tripCircuitBreaker();
+        }
+        console.warn('Could not load tournament events, using cached state:', err);
+        const fallback = memoryEventsCache?.data || [];
         return pruneExpired(fallback);
       } finally {
         inFlightEventsFetch = null;
@@ -721,19 +756,21 @@ export const eventService = {
   },
 
   /**
-   * Admin-only: Delete a scheduled event (and clean up any live room it spawned).
+   * Admin-only: Delete any scheduled event (and clean up any live room it spawned).
    */
   async deleteScheduledEvent(eventId: string): Promise<void> {
-    if (eventId === MINI_AUCTION_CONFIG.eventId) {
-      throw new Error('Default official event cannot be deleted—you can unpin or reset it instead.');
-    }
-    const current = await this.getMiniAuctionEvent(true, eventId);
-    if (current.liveRoomId) {
-      try {
-        await deleteDoc(doc(db, 'rooms', current.liveRoomId));
-      } catch {
-        // Ignore if room already deleted
+    try {
+      const snap = await getDoc(doc(db, 'events', eventId));
+      const liveRoomId = snap.exists() ? (snap.data() as Partial<TournamentEventDoc>).liveRoomId : null;
+      if (liveRoomId) {
+        try {
+          await deleteDoc(doc(db, 'rooms', liveRoomId));
+        } catch {
+          // Ignore if room already deleted
+        }
       }
+    } catch {
+      // Continue deleting event doc
     }
     await deleteDoc(doc(db, 'events', eventId));
     removeEventFromCache(eventId);
@@ -755,7 +792,9 @@ export const eventService = {
     const bookingId = `${eventId}_${teamCode}_${user.uid.slice(0, 8)}_${Date.now()}`;
     const bookingRef = doc(db, 'eventBookings', bookingId);
 
-    const result = await runTransaction(db, async (tx) => {
+    let result: { event: TournamentEventDoc; ticket: EventTicketSlot };
+    try {
+      result = await runTransaction(db, async (tx) => {
       const snap = await tx.get(eventRef);
       if (!snap.exists() && eventId !== MINI_AUCTION_CONFIG.eventId) {
         throw new Error('This scheduled auction event no longer exists.');
@@ -849,7 +888,13 @@ export const eventService = {
       });
 
       return { event: updatedEvent, ticket: privateBooking };
-    });
+      });
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        tripCircuitBreaker();
+      }
+      throw err;
+    }
 
     // If the event is already live, automatically add the new franchise owner to the room
     // (works for waiting lobbies AND active Free games so users can pick a Free team and play immediately!)
@@ -1152,7 +1197,8 @@ export const eventService = {
    * Fetches all bookings for the Admin Manual Review tab (scoped by eventId when provided).
    */
   async getAllBookingsForAdmin(eventId?: string): Promise<EventTicketSlot[]> {
-    const targetEventId = eventId || MINI_AUCTION_CONFIG.eventId;
+    if (!eventId) return [];
+    const targetEventId = eventId;
     const q = query(
       collection(db, 'eventBookings'),
       where('eventId', '==', targetEventId),

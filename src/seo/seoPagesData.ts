@@ -1,6 +1,7 @@
 import { HIGH_IMPRESSION_SEO_PAGES } from './highImpressionSeoPages';
 import { TOURNAMENT_SEO_PAGES } from './tournamentSeoPages';
 import { OFFLINE_EVENT_SEO_PAGES } from './offlineEventSeoPages';
+import { RANKING_BOOST_SEO_PAGES } from './rankingBoostSeoPages';
 
 export interface FaqItem {
   question: string;
@@ -69,6 +70,7 @@ export const SEO_PAGES: Record<string, SeoPageData> = {
   ...OFFLINE_EVENT_SEO_PAGES,
   ...TOURNAMENT_SEO_PAGES,
   ...HIGH_IMPRESSION_SEO_PAGES,
+  ...RANKING_BOOST_SEO_PAGES,
 
   '/ipl-auction-game': {
     slug: '/ipl-auction-game',
@@ -1430,9 +1432,10 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'IPL Auction 2026 & Live Events',
-    description: 'Official 10-team IPL Mini Auction 2026, IPL Auction 2027 mock prep, Mega IPL Auction hub, and how-to-play guides.',
+    description: 'Official 10-team IPL Mini Auction 2026, IPL 2026 Mega Auction simulator, IPL Auction 2027 mock prep, Mega IPL Auction hub, and how-to-play guides.',
     slugs: [
       '/ipl-auction-2026',
+      '/ipl-2026-mega-auction-simulator',
       '/ipl-auction-2027',
       '/mega-ipl-auction',
       '/free-ipl-auction-game',
@@ -1442,9 +1445,10 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'IPL Auction Game',
-    description: 'Play and master the core IPL auction mechanics, live timer bidding, comparisons, and purse management.',
+    description: 'Play and master the core IPL auction mechanics, live mock auction rooms, timer bidding, comparisons, and purse management.',
     slugs: [
       '/ipl-auction-game',
+      '/ipl-mock-auction-online',
       '/best-ipl-auction-game',
       '/online-ipl-auction-game',
       '/ipl-auction-simulator',
@@ -1454,8 +1458,9 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'Quick Play & Game Modes',
-    description: 'Jump directly into free browser auction rooms, learn live bidding tactics, and host multiplayer tables.',
+    description: 'Jump directly into free browser auction rooms, play with friends via room code, learn live bidding tactics, and host multiplayer tables.',
     slugs: [
+      '/ipl-auction-game-with-friends',
       '/play-auction-game',
       '/auction-game',
       '/cricket-auction-game-online',
@@ -1463,8 +1468,9 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'Team Building & Strategy',
-    description: 'Deep tactical guides on purse allocation, squad role synergy, and outsmarting rival managers.',
+    description: 'Deep tactical guides on official IPL auction rules, purse allocation, squad role synergy, and outsmarting rival managers.',
     slugs: [
+      '/ipl-auction-rules-and-purse-guide',
       '/build-your-ipl-team',
       '/ipl-auction-strategy',
       '/ipl-team-combination-builder',
@@ -1474,8 +1480,10 @@ export const SEO_CATEGORIES = [
   },
   {
     name: 'IPL & Cricket Gaming',
-    description: 'Explore cricket auction formats, scouting guides, mini/mega simulations, and franchise owner roleplay.',
+    description: 'Explore free cricket auction web apps, fantasy IPL auction drafts, scouting guides, mini/mega simulations, and franchise owner roleplay.',
     slugs: [
+      '/cricket-auction-app-free',
+      '/fantasy-ipl-auction-game',
       '/cricket-auction-games',
       '/auction-cricket-game',
       '/ipl-mini-auction-game',

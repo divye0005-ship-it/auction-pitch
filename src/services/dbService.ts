@@ -59,7 +59,9 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
     operationType,
     path
   }
-  if (!errStr.includes('Quota')) {
+  if (errStr.includes('Quota') || errStr.includes('RESOURCE_EXHAUSTED')) {
+    tripCircuitBreaker();
+  } else {
     console.error('Firestore Error: ', JSON.stringify(errInfo));
   }
   throw new Error(JSON.stringify(errInfo));
@@ -576,8 +578,8 @@ export const dbService = {
 
   async getLeaderboard(forceRefresh = false): Promise<UserProfile[]> {
     const now = Date.now();
-    // Cache for 10 minutes to preserve quota unless explicitly requested after cooldown
-    if (!forceRefresh && cachedLeaderboard && now - lastLeaderboardFetch < 10 * 60 * 1000) {
+    // Cache for 30 minutes to preserve quota unless explicitly requested after cooldown
+    if (!forceRefresh && cachedLeaderboard && now - lastLeaderboardFetch < 30 * 60 * 1000) {
       return cachedLeaderboard;
     }
 
@@ -846,7 +848,7 @@ export const dbService = {
       return local;
     }
     const cached = roomDocCache.get(roomId);
-    if (cached && now - cached.timestamp < 30000) {
+    if (cached && now - cached.timestamp < 60000) {
       if (isRoomInactive(cached.data, now)) {
         roomDocCache.delete(roomId);
       } else {
@@ -1096,8 +1098,8 @@ export const dbService = {
 
   async getPublicRooms(forceRefresh = false): Promise<Room[]> {
     const now = Date.now();
-    // Cache for 3 minutes to preserve read quota
-    if (!forceRefresh && cachedPublicRooms && now - lastPublicRoomsFetch < 3 * 60 * 1000) {
+    // Cache for 5 minutes to preserve read quota
+    if (!forceRefresh && cachedPublicRooms && now - lastPublicRoomsFetch < 5 * 60 * 1000) {
       return cachedPublicRooms.filter(r => !isRoomInactive(r, now));
     }
 
@@ -1117,7 +1119,7 @@ export const dbService = {
           collection(db, 'rooms'), 
           where('isPublic', '==', true),
           where('status', '==', 'waiting'),
-          limit(10)
+          limit(8)
         );
         const snapshot = await getDocs(q);
         const currentNow = Date.now();
@@ -1178,7 +1180,7 @@ export const dbService = {
       const q = query(
         collection(db, 'rooms', roomId, 'messages'),
         orderBy('timestamp', 'asc'),
-        limitToLast(20)
+        limitToLast(12)
       );
       return onSnapshot(q, (snapshot) => {
         devLog(`🔥 FIRESTORE READ TRIGGERED: [subscribeToMessages Snapshot Update] RoomID: ${roomId}`);

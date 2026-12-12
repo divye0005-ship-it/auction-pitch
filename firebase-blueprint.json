@@ -129,6 +129,17 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["bookingId", "eventId", "teamCode", "slotNumber", "userId", "userName", "amountPaid", "status", "claimedAt"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Lightweight online heartbeat per signed-in user for Admin Panel live player count.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "inRoom": { "type": "boolean" },
+        "lastActiveAt": { "type": "number" }
+      },
+      "required": ["uid", "inRoom", "lastActiveAt"]
     }
   },
   "firestore": {
@@ -155,6 +166,10 @@
     "/eventBookings/{bookingId}": {
       "schema": "EventBooking",
       "description": "Private ticket payment claims readable only by the booking owner and admin."
+    },
+    "/presence/{userId}": {
+      "schema": "Presence",
+      "description": "Online presence heartbeat per signed-in user (admin-only count reads, owner-only writes)."
     }
   }
 }

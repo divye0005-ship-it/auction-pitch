@@ -531,6 +531,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const roomSquadsRef = React.useRef(room.squads);
   const botPlayersRef = React.useRef<any[]>([]);
   const botBidsCountRef = React.useRef<Record<string, number>>({});
+  const totalBotBidsThisLotRef = React.useRef<number>(0);
   const botLotPlanRef = React.useRef<{ playerId: string | null; entries: Map<string, BotBidPlanEntry> }>({
     playerId: null,
     entries: new Map(),
@@ -543,6 +544,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   useEffect(() => {
     // Reset bot bid quota & rebuild per-lot selective franchise bidding plan when a new player enters
     botBidsCountRef.current = {};
+    totalBotBidsThisLotRef.current = 0;
     botLotPlanRef.current = { playerId: null, entries: new Map() };
   }, [currentPlayer?.playerId]);
 
@@ -611,12 +613,14 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           delay: number;
         }[] = [];
 
+        if (!isSolo && totalBotBidsThisLotRef.current >= 4) return;
+
         planEntries.forEach((entry, entityId) => {
           if (cBidderId === entityId) return;
 
           const botBidCount = botBidsCountRef.current[entityId] || 0;
-          // In multiplayer, throttle writes per round to protect Firestore quota
-          if (!isSolo && botBidCount >= 3) return;
+          // In cloud multiplayer, cap bot writes per lot to slash Firestore read-unit fan-out
+          if (!isSolo && botBidCount >= 2) return;
 
           const botPurse = roomPursesRef.current[entityId] ?? (room.purseLimit || 12500);
           const botSquad = roomSquadsRef.current[entityId] || [];
@@ -675,6 +679,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               (!freshTimerEnd || Date.now() < freshTimerEnd)
             ) {
               botBidsCountRef.current[entityId] = (botBidsCountRef.current[entityId] || 0) + 1;
+              totalBotBidsThisLotRef.current += 1;
               dbService
                 .bidOnPlayer(room.roomId, entityId, nextBid, room.revealTimer, currentPlayer.basePrice)
                 .catch(() => {});
@@ -682,7 +687,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           }, delay);
           botTimeoutsRef.current.push(timerId);
         }
-      }, isSolo ? 780 : 1400);
+      }, isSolo ? 780 : 1700);
 
       return () => {
         clearInterval(botInterval);

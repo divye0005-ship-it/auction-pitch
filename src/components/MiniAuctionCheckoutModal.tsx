@@ -16,6 +16,7 @@ import {
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
 import { AUCTION_FORMAT_RULES, IPL_TEAM_MAP, MINI_AUCTION_CONFIG } from '../data/iplTeams';
 import { eventService, formatEventStartLabel } from '../services/eventService';
+import { sanitizeUserError } from '../lib/errorMessages';
 import TeamLogo from './TeamLogo';
 
 interface MiniAuctionCheckoutModalProps {
@@ -147,7 +148,11 @@ const MiniAuctionCheckoutModal: React.FC<MiniAuctionCheckoutModalProps> = ({
       setUtr('');
       onBooked(event, ticket);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not confirm your pass right now. Please try again.');
+      const { message } = sanitizeUserError(
+        err,
+        'Could not confirm your pass right now. Please try again.'
+      );
+      setErrorMsg(message);
     } finally {
       setSubmitting(false);
     }

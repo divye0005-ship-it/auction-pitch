@@ -20,6 +20,7 @@ import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, isAdminEmail } from './data/iplTeams';
 import { eventService, getEventStartTimeMs, getUserTicketInEvent, isMiniAuctionExpired } from './services/eventService';
+import { clearPresence, startPresenceHeartbeat } from './services/presenceService';
 import {
   isChunkLoadError,
   lazyWithRetry,
@@ -29,13 +30,14 @@ import {
   safeSetItem,
   triggerGuardedChunkReload,
 } from './lib/safeRuntime';
+import { sanitizeUserError } from './lib/errorMessages';
+import SeoLandingPage from './seo/SeoLandingPage';
+import SeoHubPage from './seo/SeoHubPage';
+import LegalPage from './seo/LegalPage';
 
 // Route & modal code splitting with automatic stale-chunk retry for zero-crash deployments
 const ResultsScreen = lazyWithRetry(() => import('./components/ResultsScreen'));
 const Leaderboard = lazyWithRetry(() => import('./components/Leaderboard'));
-const SeoLandingPage = lazyWithRetry(() => import('./seo/SeoLandingPage'));
-const SeoHubPage = lazyWithRetry(() => import('./seo/SeoHubPage'));
-const LegalPage = lazyWithRetry(() => import('./seo/LegalPage'));
 const HowIplMegaAuctionWorks = lazyWithRetry(() => import('./pages/HowIplMegaAuctionWorks'));
 const IplAuctionRulesGuide = lazyWithRetry(() => import('./pages/IplAuctionRulesGuide'));
 const IplAuctionGameFriends = lazyWithRetry(() => import('./pages/IplAuctionGameFriends'));
@@ -71,13 +73,14 @@ export default function App() {
   const [miniPromoContext, setMiniPromoContext] = useState<'visit' | 'post_game'>('visit');
   const [pendingOpenRoomsAfterLogin, setPendingOpenRoomsAfterLogin] = useState(false);
   const [openMiniSelectorSignal, setOpenMiniSelectorSignal] = useState(0);
-  const [appToast, setAppToast] = useState<string | null>(null);
+  const [appToast, setAppToast] = useState<{ message: string; isQuota?: boolean } | null>(null);
   const appToastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showToast = (msg: string) => {
-    setAppToast(msg);
+  const showToast = (msg: string, fallback = 'Something went wrong. Please try again.') => {
+    const { message, isQuota } = sanitizeUserError(msg, fallback);
+    setAppToast({ message, isQuota });
     if (appToastTimeoutRef.current) clearTimeout(appToastTimeoutRef.current);
-    appToastTimeoutRef.current = setTimeout(() => setAppToast(null), 3500);
+    appToastTimeoutRef.current = setTimeout(() => setAppToast(null), isQuota ? 8000 : 3800);
   };
 
   // Client-Side Routing for SEO Landing Pages and Hub
@@ -121,6 +124,19 @@ export default function App() {
     }, 50);
     return () => window.clearTimeout(timer);
   }, [currentPath]);
+
+  // Quota-safe live presence heartbeat for Admin Panel live online user count
+  const activePresenceUidRef = useRef<string | null>(null);
+  const isUserInRoom = Boolean(room);
+  useEffect(() => {
+    const currentUid = user?.uid || null;
+    if (activePresenceUidRef.current && activePresenceUidRef.current !== currentUid) {
+      void clearPresence(activePresenceUidRef.current);
+    }
+    activePresenceUidRef.current = currentUid;
+    if (!currentUid) return;
+    return startPresenceHeartbeat(currentUid, isUserInRoom);
+  }, [user?.uid, isUserInRoom]);
 
   const copyToClipboard = async () => {
     try {
@@ -327,7 +343,7 @@ export default function App() {
   // automatically starts their scheduled auction right on time and enters the live room.
   const autoEnteredScheduledEventsRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!user?.uid || room) return;
+    if (!user?.uid || room || currentPath !== '/') return;
     let cancelled = false;
     const timers: number[] = [];
 
@@ -520,7 +536,8 @@ export default function App() {
 
   useEffect(() => {
     const updateRank = async () => {
-      if (!user?.uid) return;
+      if (!user?.uid || currentPath !== '/') return;
+      if (currentView !== 'profile' && currentView !== 'leaderboard') return;
       try {
         const rank = await dbService.getUserRank(user.uid, user.totalWinnings || 0);
         if (rank !== null) {
@@ -531,7 +548,7 @@ export default function App() {
       }
     };
     updateRank();
-  }, [user?.uid, user?.totalWinnings]);
+  }, [user?.uid, user?.totalWinnings, currentView, currentPath]);
 
   // Clean local offline rooms for all users; run cloud inactive room cleanup ONLY for admins to preserve Firestore quota
   useEffect(() => {
@@ -660,7 +677,7 @@ export default function App() {
       });
     } catch (error) {
       console.error('Failed to create room:', error);
-      showToast('Failed to create room. Please try again.');
+      showToast(error instanceof Error ? error.message : String(error), 'Failed to create room. Please try again.');
     } finally {
       setIsCreating(false);
     }
@@ -724,33 +741,38 @@ export default function App() {
       showToast("You have already played your free guest game. Please sign in with Google to continue playing!");
       return;
     }
-    const existingRoom = await dbService.getRoom(id.toUpperCase());
-    if (!existingRoom) {
-      showToast("Room not found! Check the 6-character room code.");
-      return;
-    }
-    const existingPlayers = existingRoom.players || {};
-    const playersArr = Object.values(existingPlayers);
-    
-    // If already in room, just set it and return
-    if (existingPlayers[user.uid]) {
-      setRoom(existingRoom);
-      return;
-    }
+    try {
+      const existingRoom = await dbService.getRoom(id.toUpperCase());
+      if (!existingRoom) {
+        showToast("Room not found! Check the 6-character room code.");
+        return;
+      }
+      const existingPlayers = existingRoom.players || {};
+      const playersArr = Object.values(existingPlayers);
+      
+      // If already in room, just set it and return
+      if (existingPlayers[user.uid]) {
+        setRoom(existingRoom);
+        return;
+      }
 
-    if (playersArr.length >= existingRoom.playersCount) {
-      showToast("Room is full!");
-      return;
-    }
+      if (playersArr.length >= existingRoom.playersCount) {
+        showToast("Room is full!");
+        return;
+      }
 
-    await dbService.joinRoom(existingRoom.roomId, user);
-    setRoom({ 
-      ...existingRoom, 
-      players: { ...existingPlayers, [user.uid]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL } },
-      squads: { ...(existingRoom.squads || {}), [user.uid]: [] },
-      purses: { ...(existingRoom.purses || {}), [user.uid]: 10000 }
-    });
-    trackEvent('room_joined', { is_public: Boolean(existingRoom.isPublic) });
+      await dbService.joinRoom(existingRoom.roomId, user);
+      setRoom({ 
+        ...existingRoom, 
+        players: { ...existingPlayers, [user.uid]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL } },
+        squads: { ...(existingRoom.squads || {}), [user.uid]: [] },
+        purses: { ...(existingRoom.purses || {}), [user.uid]: 10000 }
+      });
+      trackEvent('room_joined', { is_public: Boolean(existingRoom.isPublic) });
+    } catch (err) {
+      console.error('Failed to join room:', err);
+      showToast(err instanceof Error ? err.message : String(err), 'Could not join room right now. Please try again.');
+    }
   };
 
   const handleJoinRoom = async () => {
@@ -767,7 +789,7 @@ export default function App() {
     try {
       const liveRoom = await dbService.getRoom(roomId);
       if (!liveRoom) {
-        showToast('The live Mini Auction room has not launched yet. Starts 12 Dec at 12:00 PM IST!');
+        showToast('The live Mini Auction room has not launched yet. Starts soon!');
         return;
       }
       if (!liveRoom.players?.[user.uid] && !isAdmin) {
@@ -777,7 +799,7 @@ export default function App() {
       setRoom(liveRoom);
     } catch (err) {
       console.error('Failed to enter live tournament:', err);
-      showToast('Could not connect to live tournament room. Please try again.');
+      showToast(err instanceof Error ? err.message : String(err), 'Could not connect to live tournament room. Please try again.');
     }
   };
 
@@ -2324,7 +2346,14 @@ export default function App() {
           )}
           
           {room.status !== 'finished' && (
-            <ChatPanel roomId={room.roomId} userId={user.uid} userName={user.displayName} />
+            <ChatPanel
+              roomId={room.roomId}
+              userId={user.uid}
+              userName={user.displayName}
+              hasOtherHumans={
+                (Object.values(room.players || {}) as any[]).filter((p) => !p.isBot && p.uid !== user.uid).length > 0
+              }
+            />
           )}
         </div>
       )}
@@ -2762,9 +2791,35 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-5 left-1/2 -translate-x-1/2 z-[1100] max-w-md w-[calc(100%-2rem)] px-5 py-3.5 rounded-2xl bg-[#0c1017]/95 backdrop-blur-xl border border-cyan-500/40 text-white text-xs font-bold text-center shadow-2xl"
+            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[1100] max-w-md w-[calc(100%-2rem)] px-5 py-4 rounded-2xl bg-[#0c1017]/95 backdrop-blur-xl text-white text-xs font-bold text-center shadow-2xl border ${
+              appToast.isQuota ? 'border-amber-400/60' : 'border-cyan-500/40'
+            }`}
           >
-            {appToast}
+            <div className="flex flex-col items-center gap-2.5">
+              <p className="leading-relaxed text-slate-100">{appToast.message}</p>
+              {appToast.isQuota && (
+                <div className="flex items-center justify-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppToast(null);
+                      setShowSupportModal(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 text-black font-black text-[11px] uppercase tracking-wider inline-flex items-center gap-1.5 hover:brightness-105 transition-all cursor-pointer"
+                  >
+                    <Heart className="w-3.5 h-3.5 fill-black" />
+                    <span>Support Us</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAppToast(null)}
+                    className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-300 font-bold text-[11px] cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

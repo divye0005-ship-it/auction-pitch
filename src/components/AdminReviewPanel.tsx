@@ -18,6 +18,7 @@ import {
   IndianRupee,
   Gift,
   ArrowRight,
+  Activity,
 } from 'lucide-react';
 import { EventTicketSlot, IplTeamCode, Room, TournamentEventDoc, UserProfile } from '../types';
 import { ADMIN_EMAILS, AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG } from '../data/iplTeams';
@@ -29,6 +30,7 @@ import {
   getMiniAuctionExpiryTimeMs,
   isMiniAuctionExpired,
 } from '../services/eventService';
+import { getLiveOnlineUserCount } from '../services/presenceService';
 import TeamLogo from './TeamLogo';
 
 interface AdminReviewPanelProps {
@@ -56,13 +58,16 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
   onNotify,
 }) => {
   const [events, setEvents] = useState<TournamentEventDoc[]>([]);
-  const [selectedEventId, setSelectedEventId] = useState<string>(MINI_AUCTION_CONFIG.eventId);
+  const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [bookings, setBookings] = useState<EventTicketSlot[]>([]);
   const [filter, setFilter] = useState<'all' | 'pending_review' | 'approved' | 'rejected'>('all');
   const [loading, setLoading] = useState(true);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
   const [busyEventId, setBusyEventId] = useState<string | null>(null);
   const [selectedTestTeam, setSelectedTestTeam] = useState<IplTeamCode>('RCB');
+  const [liveUsersCount, setLiveUsersCount] = useState<number | null>(null);
+  const [loadingLiveCount, setLoadingLiveCount] = useState<boolean>(true);
+  const [liveCountUpdatedAt, setLiveCountUpdatedAt] = useState<number | null>(null);
 
   // Launch / Schedule IPL Auction Form State
   const [auctionType, setAuctionType] = useState<'mini' | 'mega'>('mini');
@@ -79,20 +84,40 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
   const selectedEvent =
     events.find((e) => e.eventId === selectedEventId) || events[0] || null;
 
+  const refreshLiveCount = async () => {
+    setLoadingLiveCount(true);
+    try {
+      const count = await getLiveOnlineUserCount();
+      if (count !== null) {
+        setLiveUsersCount(count);
+        setLiveCountUpdatedAt(Date.now());
+      }
+    } finally {
+      setLoadingLiveCount(false);
+    }
+  };
+
   const loadData = async (targetEventId?: string) => {
     setLoading(true);
     try {
-      const allEvents = await eventService.getAllEvents(true);
+      const [allEvents] = await Promise.all([
+        eventService.getAllEvents(true),
+        refreshLiveCount(),
+      ]);
       setEvents(allEvents);
       const activeId =
         targetEventId && allEvents.some((e) => e.eventId === targetEventId)
           ? targetEventId
           : allEvents.some((e) => e.eventId === selectedEventId)
             ? selectedEventId
-            : allEvents[0]?.eventId || MINI_AUCTION_CONFIG.eventId;
+            : allEvents[0]?.eventId || '';
       setSelectedEventId(activeId);
-      const list = await eventService.getAllBookingsForAdmin(activeId);
-      setBookings(list);
+      if (activeId) {
+        const list = await eventService.getAllBookingsForAdmin(activeId);
+        setBookings(list);
+      } else {
+        setBookings([]);
+      }
     } catch (err: any) {
       onNotify(err?.message || 'Failed to load admin events & bookings.');
     } finally {
@@ -102,6 +127,16 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  // Auto-refresh live online users count every 30s while Admin Panel is open (1 read unit per check)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshLiveCount();
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
   }, []);
 
   // Live check (zero Firestore reads) to remove & clean up expired Mini Auctions 2 hrs after start time
@@ -311,10 +346,14 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
       const remaining = events.filter((item) => item.eventId !== ev.eventId);
       setEvents(remaining);
       if (selectedEventId === ev.eventId) {
-        const nextId = remaining[0]?.eventId || MINI_AUCTION_CONFIG.eventId;
+        const nextId = remaining[0]?.eventId || '';
         setSelectedEventId(nextId);
-        const list = await eventService.getAllBookingsForAdmin(nextId);
-        setBookings(list);
+        if (nextId) {
+          const list = await eventService.getAllBookingsForAdmin(nextId);
+          setBookings(list);
+        } else {
+          setBookings([]);
+        }
       }
       onNotify(`Deleted scheduled auction "${ev.title}".`);
     } catch (err: any) {
@@ -405,6 +444,49 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           <span>Refresh All</span>
+        </button>
+      </div>
+
+      {/* LIVE PLAYERS / USERS ON WEBSITE CARD */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-[#0d161b] to-cyan-500/12 border border-emerald-400/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0 relative">
+            <Activity className="w-6 h-6 text-emerald-300" />
+            <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 animate-ping opacity-75" />
+            <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#0d161b]" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+              <span>Live Players on Website</span>
+              <span className="text-slate-500">·</span>
+              <span className="text-slate-300 font-semibold normal-case tracking-normal">
+                Active in last 3 min
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2.5 mt-0.5 tabular-nums">
+              <span className="text-3xl sm:text-4xl font-black font-display text-white leading-none">
+                {liveUsersCount === null ? (loadingLiveCount ? '...' : '0') : liveUsersCount}
+              </span>
+              <span className="text-xs font-bold text-emerald-300">
+                {liveUsersCount === 1 ? 'player online right now' : 'players online right now'}
+              </span>
+            </div>
+            {liveCountUpdatedAt && (
+              <p className="text-[10px] text-slate-400 mt-1">
+                Updated {new Date(liveCountUpdatedAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', second: '2-digit' })} · Auto-refreshes every 30s
+              </p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={refreshLiveCount}
+          disabled={loadingLiveCount}
+          className="px-3.5 py-2 rounded-xl bg-emerald-400/15 hover:bg-emerald-400/25 border border-emerald-400/35 text-xs font-extrabold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto disabled:opacity-60"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingLiveCount ? 'animate-spin' : ''}`} />
+          <span>Refresh Live Count</span>
         </button>
       </div>
 
@@ -664,12 +746,20 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
         </div>
 
         <div className="space-y-2.5">
-          {events.map((ev) => {
+          {events.length === 0 ? (
+            <div className="p-6 rounded-2xl bg-white/[0.02] border border-white/10 text-center space-y-1.5">
+              <p className="text-xs font-bold text-slate-300">
+                No active scheduled IPL auctions right now.
+              </p>
+              <p className="text-[11px] text-slate-400">
+                Use the launcher above to schedule or launch a new IPL Mini or Mega Auction anytime.
+              </p>
+            </div>
+          ) : events.map((ev) => {
             const evMetrics = getEventWaveMetrics(ev);
             const isSelected = selectedEvent?.eventId === ev.eventId;
             const isBusy = busyEventId === ev.eventId;
             const isFree = ev.dealPrice === 0;
-            const isDefault = ev.eventId === MINI_AUCTION_CONFIG.eventId;
 
             return (
               <div
@@ -811,17 +901,15 @@ const AdminReviewPanel: React.FC<AdminReviewPanelProps> = ({
                     </>
                   )}
 
-                  {!isDefault && (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleDeleteEvent(ev)}
-                      className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/25 border border-white/10 text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50"
-                      title="Delete scheduled event"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => handleDeleteEvent(ev)}
+                    className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/25 border border-white/10 text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-50"
+                    title="Delete scheduled event"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             );
