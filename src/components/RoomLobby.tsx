@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Room, UserProfile } from '../types';
 import { dbService } from '../services/dbService';
+import { isRoomPlayerOnline } from '../services/presenceService';
 import { User, LogOut, Play, Plus, Bot, ShieldCheck, Clock, Users, Copy, Check, Send } from 'lucide-react';
 import { AUCTION_FORMAT_RULES } from '../data/iplTeams';
 
@@ -15,11 +16,21 @@ interface RoomLobbyProps {
 const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSupport }) => {
   const [isCopied, setIsCopied] = useState(false);
   const [lobbyNotice, setLobbyNotice] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const isHost = room.hostId === user.uid;
   const playersMap = room.players || {};
   const playersArr = Object.values(playersMap) as any[];
   const visiblePlayers = playersArr.slice(0, 50);
-  const currentUserInRoom = playersMap[user.uid];
+  const isMultiplayerCloud = !room.roomId.startsWith('solo_') && !room.roomId.startsWith('local_');
+  const humanPlayers = playersArr.filter((p) => !p.isBot);
+  const onlineHumanCount = humanPlayers.filter((p) =>
+    isRoomPlayerOnline(p, user.uid, nowTick, Boolean(room.isTournament))
+  ).length;
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, []);
 
   const handleCopyCode = async () => {
     try {
@@ -161,8 +172,16 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
 
         {/* Players List */}
         <div className="md:col-span-8 bento-item glass-dark">
-          <div className="flex items-center justify-between mb-8">
-            <h3 className="text-2xl font-black uppercase tracking-tighter font-display">Squad Members</h3>
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="text-2xl font-black uppercase tracking-tighter font-display">Squad Members</h3>
+              {isMultiplayerCloud && humanPlayers.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-[10px] font-black uppercase tracking-wider text-emerald-300 tabular-nums">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  {onlineHumanCount}/{humanPlayers.length} Online
+                </span>
+              )}
+            </div>
             {isHost && playersArr.length < room.playersCount && (
               <button 
                 onClick={addBot}
@@ -176,33 +195,77 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <AnimatePresence mode="popLayout">
-              {visiblePlayers.map((p, idx) => (
-                <motion.div 
-                  key={p.uid}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 20 }}
-                  transition={{ delay: idx * 0.1 }}
-                  className="p-4 rounded-2xl border flex items-center justify-between bg-white/5 border-white/5"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="relative">
-                      <img src={p.photoURL} className="w-12 h-12 rounded-xl" alt="" />
-                      {p.uid === room.hostId && (
-                        <div className="absolute -top-2 -right-2 bg-yellow-400 text-black p-1 rounded-lg">
-                          <ShieldCheck className="w-3 h-3" />
-                        </div>
-                      )}
+              {visiblePlayers.map((p, idx) => {
+                const isBot = Boolean(p.isBot);
+                const isOnline = !isBot && isRoomPlayerOnline(p, user.uid, nowTick, Boolean(room.isTournament));
+                const isSelf = p.uid === user.uid;
+                return (
+                  <motion.div 
+                    key={p.uid}
+                    initial={{ opacity: 0, x: -20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: 20 }}
+                    transition={{ delay: idx * 0.05 }}
+                    className={`p-4 rounded-2xl border flex items-center justify-between gap-3 transition-opacity ${
+                      !isBot && !isOnline
+                        ? 'bg-white/[0.02] border-white/5 opacity-75'
+                        : 'bg-white/5 border-white/5'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="relative flex-shrink-0">
+                        <img src={p.photoURL} className="w-12 h-12 rounded-xl object-cover" alt="" />
+                        {p.uid === room.hostId && (
+                          <div className="absolute -top-2 -right-2 bg-yellow-400 text-black p-1 rounded-lg">
+                            <ShieldCheck className="w-3 h-3" />
+                          </div>
+                        )}
+                        <span
+                          title={isBot ? 'AI Bot' : isOnline ? 'Online' : 'Offline'}
+                          className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full ring-2 ring-[#0b1020] ${
+                            isBot
+                              ? 'bg-purple-400'
+                              : isOnline
+                                ? 'bg-emerald-400'
+                                : 'bg-rose-500'
+                          }`}
+                        />
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="text-sm font-black uppercase tracking-tight truncate">
+                          {p.displayName}{isSelf ? ' (You)' : ''}
+                        </span>
+                        <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                          {p.uid === room.hostId
+                            ? 'Host'
+                            : isBot
+                              ? 'AI Manager'
+                              : isOnline
+                                ? 'Ready in Lobby'
+                                : 'Away / Offline'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex flex-col">
-                      <span className="text-sm font-black uppercase tracking-tight">{p.displayName}</span>
-                      <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
-                        {p.uid === room.hostId ? 'Host' : 'Chilling...'}
+
+                    {isBot ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-500/15 border border-purple-400/25 text-[9px] font-black uppercase tracking-wider text-purple-300 flex-shrink-0">
+                        <Bot className="w-3 h-3" />
+                        Bot
                       </span>
-                    </div>
-                  </div>
-                </motion.div>
-              ))}
+                    ) : isOnline ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/30 text-[9px] font-black uppercase tracking-wider text-emerald-300 flex-shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Online
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/10 border border-rose-400/25 text-[9px] font-black uppercase tracking-wider text-rose-300 flex-shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                        Offline
+                      </span>
+                    )}
+                  </motion.div>
+                );
+              })}
             </AnimatePresence>
             
             {/* Empty Slots */}

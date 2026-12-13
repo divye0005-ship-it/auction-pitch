@@ -96,7 +96,17 @@ export interface Room {
   currentBidAmount?: number | null;
   currentPlayerId?: string | null;
   timerEnd?: number | null;
-  players: { [uid: string]: { uid: string; displayName: string; photoURL?: string; isBot?: boolean; teamCode?: IplTeamCode } };
+  players: {
+    [uid: string]: {
+      uid: string;
+      displayName: string;
+      photoURL?: string;
+      isBot?: boolean;
+      teamCode?: IplTeamCode;
+      lastSeen?: number;
+      isOffline?: boolean;
+    };
+  };
   squads: { [entityId: string]: string[] };
   purses: { [entityId: string]: number };
   auctionedPlayerIds: string[];

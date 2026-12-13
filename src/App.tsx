@@ -20,7 +20,7 @@ import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, isAdminEmail } from './data/iplTeams';
 import { eventService, getEventStartTimeMs, getUserTicketInEvent, isMiniAuctionExpired } from './services/eventService';
-import { clearPresence, startPresenceHeartbeat } from './services/presenceService';
+import { clearPresence, startPresenceHeartbeat, startRoomPresenceHeartbeat } from './services/presenceService';
 import {
   isChunkLoadError,
   lazyWithRetry,
@@ -137,6 +137,22 @@ export default function App() {
     if (!currentUid) return;
     return startPresenceHeartbeat(currentUid, isUserInRoom);
   }, [user?.uid, isUserInRoom]);
+
+  // Multiplayer room player online/offline heartbeat (zero extra Firestore reads)
+  const activeCloudRoomId =
+    room &&
+    room.status !== 'finished' &&
+    user?.uid &&
+    !room.roomId.startsWith('solo_') &&
+    !room.roomId.startsWith('local_') &&
+    Boolean(room.players?.[user.uid])
+      ? room.roomId
+      : null;
+
+  useEffect(() => {
+    if (!activeCloudRoomId || !user?.uid) return;
+    return startRoomPresenceHeartbeat(activeCloudRoomId, user.uid);
+  }, [activeCloudRoomId, user?.uid]);
 
   const copyToClipboard = async () => {
     try {

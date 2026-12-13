@@ -1,4 +1,13 @@
-import { collection, deleteDoc, doc, getCountFromServer, query, setDoc, where } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getCountFromServer,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import { db } from '../firebase';
 import { isCircuitBreakerActive, tripCircuitBreaker } from './dbService';
 import { isQuotaExceededError } from '../lib/errorMessages';
@@ -9,6 +18,11 @@ import { isQuotaExceededError } from '../lib/errorMessages';
 const HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;
 const MIN_HEARTBEAT_GAP_MS = 45 * 1000;
 export const LIVE_USER_ACTIVE_WINDOW_MS = 3 * 60 * 1000;
+
+// In-room multiplayer presence (reuses the room's existing onSnapshot — 0 extra reads!)
+const ROOM_HEARTBEAT_INTERVAL_MS = 35 * 1000;
+const ROOM_HIDDEN_OFFLINE_DELAY_MS = 12 * 1000;
+export const ROOM_PLAYER_OFFLINE_THRESHOLD_MS = 75 * 1000;
 
 let lastHeartbeatAt = 0;
 let lastHeartbeatUid: string | null = null;
@@ -107,3 +121,122 @@ export async function getLiveOnlineUserCount(): Promise<number | null> {
     return null;
   }
 }
+
+export interface RoomPresencePlayer {
+  uid: string;
+  isBot?: boolean;
+  lastSeen?: number;
+  isOffline?: boolean;
+}
+
+/**
+ * Computes whether a multiplayer room participant is currently online.
+ * - Bots return true (callers display a separate AI Bot label).
+ * - Current signed-in user is always Online while viewing the room.
+ * - Tournament ticket holders who haven't opened the live room yet (no lastSeen) show Offline until they enter.
+ */
+export function isRoomPlayerOnline(
+  player: RoomPresencePlayer,
+  currentUserUid?: string,
+  nowMs: number = Date.now(),
+  isTournament = false
+): boolean {
+  if (!player) return false;
+  if (player.isBot) return true;
+  if (currentUserUid && player.uid === currentUserUid) return true;
+  if (player.isOffline === true) return false;
+  if (typeof player.lastSeen === 'number') {
+    return nowMs - player.lastSeen <= ROOM_PLAYER_OFFLINE_THRESHOLD_MS;
+  }
+  return !isTournament;
+}
+
+/**
+ * Starts a lightweight in-room online/offline heartbeat stored directly on `rooms/{roomId}.players.{uid}`.
+ * Uses zero extra Firestore listeners/reads because all room participants already subscribe to the room doc.
+ */
+export function startRoomPresenceHeartbeat(roomId: string, uid: string): () => void {
+  if (!roomId || !uid || roomId.startsWith('solo_') || roomId.startsWith('local_')) {
+    return () => {};
+  }
+
+  let disposed = false;
+  let hiddenTimer: number | null = null;
+  let lastWriteAt = 0;
+
+  const writeRoomStatus = async (offline: boolean, force = false) => {
+    if (disposed || isCircuitBreakerActive()) return;
+    const now = Date.now();
+    if (!force && !offline && now - lastWriteAt < 15 * 1000) return;
+    lastWriteAt = now;
+
+    try {
+      await updateDoc(doc(db, 'rooms', roomId), {
+        [`players.${uid}.lastSeen`]: now,
+        [`players.${uid}.isOffline`]: offline,
+      });
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        tripCircuitBreaker();
+      }
+      // Ignore if room was deleted or user already left
+    }
+  };
+
+  // Mark online immediately on entering the room
+  void writeRoomStatus(false, true);
+
+  const intervalId = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void writeRoomStatus(false, true);
+    }
+  }, ROOM_HEARTBEAT_INTERVAL_MS);
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'visible') {
+      if (hiddenTimer !== null) {
+        window.clearTimeout(hiddenTimer);
+        hiddenTimer = null;
+      }
+      void writeRoomStatus(false, true);
+    } else {
+      // Wait briefly so quick mobile notification peeks don't flicker Offline
+      if (hiddenTimer !== null) window.clearTimeout(hiddenTimer);
+      hiddenTimer = window.setTimeout(() => {
+        if (document.visibilityState !== 'visible') {
+          void writeRoomStatus(true, true);
+        }
+      }, ROOM_HIDDEN_OFFLINE_DELAY_MS);
+    }
+  };
+
+  const handleOnline = () => {
+    if (document.visibilityState === 'visible') {
+      void writeRoomStatus(false, true);
+    }
+  };
+
+  const handleOffline = () => {
+    void writeRoomStatus(true, true);
+  };
+
+  const handlePageHide = () => {
+    void writeRoomStatus(true, true);
+  };
+
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
+  window.addEventListener('pagehide', handlePageHide);
+
+  return () => {
+    disposed = true;
+    window.clearInterval(intervalId);
+    if (hiddenTimer !== null) window.clearTimeout(hiddenTimer);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
+    window.removeEventListener('pagehide', handlePageHide);
+  };
+}
+

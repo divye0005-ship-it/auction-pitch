@@ -7,6 +7,7 @@ import { getNextBidAmount } from '../lib/auctionUtils';
 import { buildPlayerBotPlan, BotBidPlanEntry } from '../lib/botBiddingAi';
 import { IPL_TEAM_MAP } from '../data/iplTeams';
 import { getPlayerFallbackAvatar } from '../services/playerData';
+import { isRoomPlayerOnline } from '../services/presenceService';
 import TeamLogo from './TeamLogo';
 import { Zap, Plus, Timer as TimerIcon, Wallet, Users, SkipForward, Trophy, TrendingUp, Volume2, VolumeX, Globe, Gift, Shield, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -45,6 +46,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const [expandAllTeams, setExpandAllTeams] = useState(true);
   const [bidNotice, setBidNotice] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const bidNoticeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const botTimeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -114,8 +116,14 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     };
   }, [user.uid]);
 
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+
   const playersArr = React.useMemo(() => Object.values(room.players || {}) as any[], [room.players]);
   const isTournament = Boolean(room.isTournament);
+  const isMultiplayerCloud = !room.roomId.startsWith('solo_') && !room.roomId.startsWith('local_');
   const myTeamCode = isTournament ? room.teamAssignments?.[user.uid] : undefined;
   const myEntityId = myTeamCode || user.uid;
   const isSpectatorHost = isTournament && !myTeamCode;
@@ -138,6 +146,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       .map((code) => {
         const meta = IPL_TEAM_MAP[code];
         const coOwners = playersArr.filter((p) => p.teamCode === code);
+        const humanOwners = coOwners.filter((p) => !p.isBot);
+        const isBotTeam = coOwners.length > 0 && humanOwners.length === 0;
+        const isOnline = humanOwners.some((p) => isRoomPlayerOnline(p, user.uid, nowTick, true));
         const squadIds = (room.squads || {})[code] || [];
         const overseasCount = squadIds.reduce((acc, id) => {
           const pl = playerMap.get(id);
@@ -148,6 +159,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           name: meta?.name || code,
           shortName: meta?.shortName || code,
           coOwners,
+          isBotTeam,
+          hasHumanOwner: humanOwners.length > 0,
+          isOnline,
           purse: (room.purses || {})[code] ?? (room.purseLimit || 12500),
           squadIds,
           overseasCount,
@@ -158,7 +172,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         if (b.purse !== a.purse) return b.purse - a.purse;
         return b.squadIds.length - a.squadIds.length;
       });
-  }, [isTournament, room.squads, room.purses, room.purseLimit, playersArr, playerMap]);
+  }, [isTournament, room.squads, room.purses, room.purseLimit, playersArr, playerMap, user.uid, nowTick]);
 
   const visiblePlayers = React.useMemo(() => {
     // Show current user first, then host, then others, max 50 to prevent UI lag
@@ -193,6 +207,10 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
   const myPurse = (room.purses || {})[myEntityId] || 0;
   const hasVotedToSkip = room.skipVotes?.includes(user.uid);
   const humanPlayers = React.useMemo(() => playersArr.filter(p => !p.isBot), [playersArr]);
+  const onlineHumanCount = React.useMemo(
+    () => humanPlayers.filter((p) => isRoomPlayerOnline(p, user.uid, nowTick, isTournament)).length,
+    [humanPlayers, user.uid, nowTick, isTournament]
+  );
 
   const speak = React.useCallback((text: string) => {
     if (!window.speechSynthesis || isMuted) return;
@@ -893,11 +911,19 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
 
             {/* Teams Card: Small Logos, Top 10 Teams Shown by Default (Sorted by Remaining Purse) */}
             <div className="bento-item glass-dark p-4 sm:p-5">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-cyan-400" />
-                  {isTournament ? `Top ${Math.min(10, tournamentTeamsList.length)} Teams` : 'Live Participants'}
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-cyan-400" />
+                    {isTournament ? `Top ${Math.min(10, tournamentTeamsList.length)} Teams` : 'Live Participants'}
+                  </h3>
+                  {isMultiplayerCloud && humanPlayers.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-400/25 text-[9px] font-black uppercase tracking-wider text-emerald-300 tabular-nums">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      {onlineHumanCount}/{humanPlayers.length} Online
+                    </span>
+                  )}
+                </div>
                 {isTournament && tournamentTeamsList.length > 3 && (
                   <button
                     type="button"
@@ -915,23 +941,55 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                   {(expandAllTeams ? tournamentTeamsList.slice(0, 10) : tournamentTeamsList.slice(0, 3)).map((team) => {
                     const isMine = team.code === myTeamCode;
                     const isLeading = currentBidderId === team.code;
+                    const isOfflineHuman = isMultiplayerCloud && team.hasHumanOwner && !team.isOnline;
                     return (
                       <div
                         key={team.code}
-                        className={`flex items-center justify-between px-2 py-1.5 rounded-xl border ${
+                        className={`flex items-center justify-between px-2 py-1.5 rounded-xl border transition-opacity ${
                           isLeading
                             ? 'bg-amber-400/10 border-amber-400/40'
                             : isMine
                               ? 'bg-cyan-500/10 border-cyan-400/30'
-                              : 'bg-white/5 border-white/5'
+                              : isOfflineHuman
+                                ? 'bg-white/[0.02] border-white/5 opacity-70'
+                                : 'bg-white/5 border-white/5'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <TeamLogo code={team.code} size={20} />
+                          <div className="relative flex-shrink-0">
+                            <TeamLogo code={team.code} size={20} />
+                            {isMultiplayerCloud && (
+                              <span
+                                title={team.isBotTeam ? 'AI Bot' : team.isOnline ? 'Online' : 'Offline'}
+                                className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-[#0b1020] ${
+                                  team.isBotTeam
+                                    ? 'bg-purple-400'
+                                    : team.isOnline
+                                      ? 'bg-emerald-400'
+                                      : 'bg-rose-500'
+                                }`}
+                              />
+                            )}
+                          </div>
                           <div className="flex flex-col min-w-0">
-                            <span className="text-[10px] font-black uppercase tracking-tight text-white truncate">
-                              {team.code} {isMine ? '(You)' : `· ${team.shortName}`}
-                            </span>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[10px] font-black uppercase tracking-tight text-white truncate">
+                                {team.code} {isMine ? '(You)' : `· ${team.shortName}`}
+                              </span>
+                              {isMultiplayerCloud && (
+                                <span
+                                  className={`text-[8px] font-black uppercase tracking-wider shrink-0 ${
+                                    team.isBotTeam
+                                      ? 'text-purple-300'
+                                      : team.isOnline
+                                        ? 'text-emerald-400'
+                                        : 'text-rose-400'
+                                  }`}
+                                >
+                                  {team.isBotTeam ? 'AI' : team.isOnline ? 'Online' : 'Offline'}
+                                </span>
+                              )}
+                            </div>
                             <span className="text-[9px] font-bold text-slate-400 tabular-nums">
                               Squad {team.squadIds.length}/{maxSquadSize}
                               {maxOverseas > 0 ? ` · OS ${team.overseasCount}/${maxOverseas}` : ''}
@@ -947,17 +1005,56 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {visiblePlayers.slice(0, 10).map(p => (
-                    <div key={p.uid} className="flex items-center justify-between p-2 rounded-xl bg-white/5 border border-white/5">
-                      <div className="flex items-center gap-2">
-                        <img src={p.photoURL} className="w-6 h-6 rounded-lg" alt="" />
-                        <span className="text-[10px] font-black uppercase tracking-tight truncate max-w-[80px]">{p.displayName}</span>
+                  {visiblePlayers.slice(0, 10).map(p => {
+                    const isBot = Boolean(p.isBot);
+                    const isOnline = !isBot && isRoomPlayerOnline(p, user.uid, nowTick, false);
+                    const isOfflineHuman = isMultiplayerCloud && !isBot && !isOnline;
+                    return (
+                      <div
+                        key={p.uid}
+                        className={`flex items-center justify-between gap-2 p-2 rounded-xl border transition-opacity ${
+                          isOfflineHuman
+                            ? 'bg-white/[0.02] border-white/5 opacity-70'
+                            : 'bg-white/5 border-white/5'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="relative flex-shrink-0">
+                            <img src={p.photoURL} className="w-6 h-6 rounded-lg object-cover" alt="" />
+                            <span
+                              title={isBot ? 'AI Bot' : isOnline ? 'Online' : 'Offline'}
+                              className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full ring-1 ring-[#0b1020] ${
+                                isBot
+                                  ? 'bg-purple-400'
+                                  : isOnline
+                                    ? 'bg-emerald-400'
+                                    : 'bg-rose-500'
+                              }`}
+                            />
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-[10px] font-black uppercase tracking-tight truncate max-w-[115px]">
+                              {p.displayName}{p.uid === user.uid ? ' (You)' : ''}
+                            </span>
+                            <span
+                              className={`text-[8px] font-black uppercase tracking-wider leading-none ${
+                                isBot
+                                  ? 'text-purple-300'
+                                  : isOnline
+                                    ? 'text-emerald-400'
+                                    : 'text-rose-400'
+                              }`}
+                            >
+                              {isBot ? 'AI Bot' : isOnline ? 'Online' : 'Offline'}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="text-[9px] font-black font-mono text-slate-400 shrink-0 tabular-nums">
+                          ₹{((room.purses[p.uid] || 0) / 100).toFixed(1)} Cr
+                        </span>
                       </div>
-                      <span className="text-[9px] font-black font-mono text-slate-400">
-                        ₹{((room.purses[p.uid] || 0) / 100).toFixed(1)} Cr
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1061,17 +1158,41 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                       const teamScore = squadPlayers.reduce((sum, pl) => sum + pl.auctionScore, 0);
                       return (
                         <div key={team.code} className="bento-item glass-dark border-white/5">
-                          <div className="flex items-center justify-between mb-6">
-                            <div className="flex items-center gap-4">
+                          <div className="flex items-center justify-between mb-6 gap-3">
+                            <div className="flex items-center gap-4 min-w-0">
                               <TeamLogo code={team.code} size={46} />
-                              <div className="flex flex-col">
-                                <span className="text-lg font-black uppercase tracking-tight">{team.name}</span>
+                              <div className="flex flex-col min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-lg font-black uppercase tracking-tight truncate">{team.name}</span>
+                                  {isMultiplayerCloud && (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider ${
+                                        team.isBotTeam
+                                          ? 'bg-purple-500/15 border-purple-400/25 text-purple-300'
+                                          : team.isOnline
+                                            ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                                            : 'bg-rose-500/10 border-rose-400/25 text-rose-300'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full ${
+                                          team.isBotTeam
+                                            ? 'bg-purple-400'
+                                            : team.isOnline
+                                              ? 'bg-emerald-400 animate-pulse'
+                                              : 'bg-rose-500'
+                                        }`}
+                                      />
+                                      {team.isBotTeam ? 'AI Bot' : team.isOnline ? 'Online' : 'Offline'}
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="text-[10px] font-black text-cyan-400 uppercase tracking-widest">
                                   Purse: ₹{(team.purse / 100).toFixed(2)} Cr · Score: {teamScore}
                                 </span>
                               </div>
                             </div>
-                            <div className="text-right">
+                            <div className="text-right shrink-0">
                               <div className="px-3 py-1 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest text-slate-300">
                                 {squadPlayers.length}/{maxSquadSize}
                               </div>
@@ -1117,20 +1238,55 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
                     visiblePlayers.map(p => {
                       const squadIds = room.squads[p.uid] || [];
                       const squadPlayers = squadIds.map(id => playerMap.get(id)).filter(Boolean) as Player[];
+                      const isBot = Boolean(p.isBot);
+                      const isOnline = !isBot && isRoomPlayerOnline(p, user.uid, nowTick, false);
                       
                       return (
                         <div key={p.uid} className="bento-item glass-dark border-white/5">
-                          <div className="flex items-center justify-between mb-6">
-                            <div className="flex items-center gap-4">
-                              <img src={p.photoURL} className="w-12 h-12 rounded-2xl border-2 border-cyan-500/30" alt="" />
-                              <div className="flex flex-col">
-                                <span className="text-lg font-black uppercase tracking-tight">{p.displayName}</span>
+                          <div className="flex items-center justify-between mb-6 gap-3">
+                            <div className="flex items-center gap-4 min-w-0">
+                              <div className="relative flex-shrink-0">
+                                <img src={p.photoURL} className="w-12 h-12 rounded-2xl border-2 border-cyan-500/30 object-cover" alt="" />
+                                <span
+                                  className={`absolute -bottom-1 -right-1 w-3.5 h-3.5 rounded-full ring-2 ring-[#0b1020] ${
+                                    isBot
+                                      ? 'bg-purple-400'
+                                      : isOnline
+                                        ? 'bg-emerald-400'
+                                        : 'bg-rose-500'
+                                  }`}
+                                />
+                              </div>
+                              <div className="flex flex-col min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-lg font-black uppercase tracking-tight truncate">{p.displayName}</span>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[9px] font-black uppercase tracking-wider ${
+                                      isBot
+                                        ? 'bg-purple-500/15 border-purple-400/25 text-purple-300'
+                                        : isOnline
+                                          ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-300'
+                                          : 'bg-rose-500/10 border-rose-400/25 text-rose-300'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full ${
+                                        isBot
+                                          ? 'bg-purple-400'
+                                          : isOnline
+                                            ? 'bg-emerald-400 animate-pulse'
+                                            : 'bg-rose-500'
+                                      }`}
+                                    />
+                                    {isBot ? 'AI Bot' : isOnline ? 'Online' : 'Offline'}
+                                  </span>
+                                </div>
                                 <span className="text-[10px] font-black text-cyan-400 uppercase tracking-widest">
                                   Purse: ₹{((room.purses[p.uid] || 0) / 100).toFixed(2)} Cr
                                 </span>
                               </div>
                             </div>
-                            <div className="px-4 py-2 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest text-slate-500">
+                            <div className="px-4 py-2 rounded-xl bg-white/5 text-[10px] font-black uppercase tracking-widest text-slate-500 shrink-0">
                               {squadPlayers.length} Players
                             </div>
                           </div>

@@ -976,7 +976,13 @@ export const dbService = {
     if (isLocalRoom(roomId)) return;
     try {
       await updateDoc(doc(db, 'rooms', roomId), {
-        [`players.${user.uid}`]: { uid: user.uid, displayName: user.displayName, photoURL: user.photoURL },
+        [`players.${user.uid}`]: {
+          uid: user.uid,
+          displayName: user.displayName,
+          photoURL: user.photoURL,
+          lastSeen: Date.now(),
+          isOffline: false,
+        },
         [`squads.${user.uid}`]: [],
         [`purses.${user.uid}`]: 10000,
         lastActivityAt: serverTimestamp()
@@ -1048,13 +1054,19 @@ export const dbService = {
         cached.lastActivityAt = now;
       }
 
-      // Direct write (0 document reads incurred!)
-      await updateDoc(roomRef, {
+      // Direct write (0 document reads incurred!) — also refresh caller's online timestamp for free
+      const authUid = auth.currentUser?.uid;
+      const bidPatch: Record<string, any> = {
         currentBidAmount: amount,
         currentBidderId: userId,
         timerEnd: newTimerEnd,
         lastActivityAt: serverTimestamp()
-      });
+      };
+      if (authUid && cached?.players?.[authUid]) {
+        bidPatch[`players.${authUid}.lastSeen`] = now;
+        bidPatch[`players.${authUid}.isOffline`] = false;
+      }
+      await updateDoc(roomRef, bidPatch);
     } catch (error: any) {
       const msg = (error instanceof Error ? error.message : String(error)) || '';
       const businessLogicErrors = ['Bid too low', 'Insufficient funds', 'Auction already ended', 'Room not found', 'No player being auctioned'];
