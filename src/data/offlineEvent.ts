@@ -34,3 +34,43 @@ export const OFFLINE_EVENT_CONFIG = {
   refundDetailed:
     'If the offline Real Auction event in Delhi does not reach the required minimum number of confirmed registrations/responses, 100% of your ₹999 ticket price will be refunded directly to your original payment method (UPI/Bank) with zero deductions.',
 } as const;
+
+export function buildOfflineEventUpiLinks(ticketQty = 1) {
+  const totalAmount = ticketQty * OFFLINE_EVENT_CONFIG.ticketPrice;
+  const isAndroid =
+    typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
+  const isInIframe =
+    typeof window !== 'undefined' && window.self !== window.top;
+
+  const upiQuery = [
+    `pa=${encodeURIComponent(OFFLINE_EVENT_CONFIG.upiId)}`,
+    `pn=${encodeURIComponent(OFFLINE_EVENT_CONFIG.upiPayeeName)}`,
+    `am=${totalAmount}.00`,
+    `cu=INR`,
+    `tn=${encodeURIComponent(
+      `Real Auction Delhi 27 Dec - ${ticketQty} Ticket${ticketQty > 1 ? 's' : ''}`
+    )}`,
+  ].join('&');
+
+  const any = `upi://pay?${upiQuery}`;
+
+  return {
+    totalAmount,
+    isInIframe,
+    linkTarget: isInIframe ? ('_blank' as const) : undefined,
+    any,
+    gpay: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`
+      : `tez://upi/pay?${upiQuery}`,
+    phonepe: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=com.phonepe.app;end`
+      : `phonepe://pay?${upiQuery}`,
+    paytm: isAndroid
+      ? `intent://pay?${upiQuery}#Intent;scheme=upi;package=net.one97.paytm;end`
+      : `paytmmp://pay?${upiQuery}`,
+    qrImageUrl: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(
+      any
+    )}`,
+  };
+}
+

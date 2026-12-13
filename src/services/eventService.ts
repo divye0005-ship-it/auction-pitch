@@ -455,8 +455,20 @@ export const eventService = {
       return active;
     };
 
-    if (!forceRefresh && memoryEventsCache && now - memoryEventsCache.fetchedAt < EVENT_CACHE_TTL_MS) {
-      return pruneExpired(memoryEventsCache.data);
+    const hasNearOrPastStartOpenEvent = (list: TournamentEventDoc[]): boolean =>
+      list.some((ev) => {
+        if (ev.status !== 'booking_open') return false;
+        const startMs = getEventStartTimeMs(ev);
+        return startMs > 0 && now >= startMs - 2 * 60 * 1000;
+      });
+
+    if (!forceRefresh && memoryEventsCache) {
+      const effectiveTtl = hasNearOrPastStartOpenEvent(memoryEventsCache.data)
+        ? 30 * 1000
+        : EVENT_CACHE_TTL_MS;
+      if (now - memoryEventsCache.fetchedAt < effectiveTtl) {
+        return pruneExpired(memoryEventsCache.data);
+      }
     }
 
     if (!forceRefresh && !memoryEventsCache) {
@@ -464,13 +476,18 @@ export const eventService = {
         safeGetItem(EVENTS_LIST_CACHE_KEY),
         null
       );
-      if (persisted && Array.isArray(persisted.data) && now - persisted.fetchedAt < EVENT_CACHE_TTL_MS) {
-        const activeCached = pruneExpired(persisted.data);
-        memoryEventsCache = { data: activeCached, fetchedAt: persisted.fetchedAt };
-        if (activeCached.length !== persisted.data.length) {
-          safeSetItem(EVENTS_LIST_CACHE_KEY, JSON.stringify(memoryEventsCache));
+      if (persisted && Array.isArray(persisted.data)) {
+        const effectiveTtl = hasNearOrPastStartOpenEvent(persisted.data)
+          ? 30 * 1000
+          : EVENT_CACHE_TTL_MS;
+        if (now - persisted.fetchedAt < effectiveTtl) {
+          const activeCached = pruneExpired(persisted.data);
+          memoryEventsCache = { data: activeCached, fetchedAt: persisted.fetchedAt };
+          if (activeCached.length !== persisted.data.length) {
+            safeSetItem(EVENTS_LIST_CACHE_KEY, JSON.stringify(memoryEventsCache));
+          }
+          return activeCached;
         }
-        return activeCached;
       }
     }
 
@@ -545,6 +562,125 @@ export const eventService = {
       // Fallback below
     }
     return buildDefaultMiniEventDoc();
+  },
+
+  /**
+   * Fetches 1 fresh single event document directly from Firestore and updates local cache.
+   * Ensures users opening an event modal always see live status & liveRoomId immediately (no stale cache).
+   */
+  async getFreshEvent(eventId: string): Promise<TournamentEventDoc | null> {
+    if (!eventId || eventId === ENDED_LEGACY_EVENT_ID || isCircuitBreakerActive()) return null;
+    try {
+      const snap = await getDoc(doc(db, 'events', eventId));
+      if (!snap.exists()) {
+        removeEventFromCache(eventId);
+        return null;
+      }
+      const normalized = normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, snap.id);
+      if (isMiniAuctionExpired(normalized)) {
+        void this.cleanupExpiredMiniAuctions([normalized]);
+        return null;
+      }
+      upsertEventInCache(normalized);
+      return normalized;
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        tripCircuitBreaker();
+      }
+      return memoryEventsCache?.data.find((e) => e.eventId === eventId) || null;
+    }
+  },
+
+  /**
+   * Ensures a confirmed ticket holder (or admin) can enter the live multiplayer tournament room.
+   * Self-heals race conditions where the user claimed a seat right as the room launched or while live.
+   */
+  async ensureUserInLiveTournamentRoom(
+    roomId: string,
+    user: UserProfile,
+    eventIdHint?: string
+  ): Promise<{ room: Room | null; reason?: string }> {
+    const roomRef = doc(db, 'rooms', roomId);
+    const roomSnap = await getDoc(roomRef);
+    if (!roomSnap.exists()) {
+      return { room: null, reason: 'The live auction room has not launched yet. Starts soon!' };
+    }
+    const liveRoom = roomSnap.data() as Room;
+    const userIsAdmin = isAdminEmail(user.email);
+
+    if (liveRoom.players?.[user.uid] || userIsAdmin) {
+      return { room: liveRoom };
+    }
+
+    // Check if the user actually holds an active seat in the event doc (handles launch-time race conditions)
+    const targetEventId = eventIdHint || liveRoom.eventId;
+    if (targetEventId) {
+      const freshEvent = await this.getFreshEvent(targetEventId);
+      const userTicket = getUserTicketInEvent(freshEvent, user.uid);
+      if (freshEvent && userTicket) {
+        const canJoinLive =
+          liveRoom.status === 'waiting' ||
+          (liveRoom.status === 'active' && freshEvent.dealPrice === 0);
+
+        if (canJoinLive) {
+          const teamCode = userTicket.teamCode;
+          const purseLakhs = liveRoom.purseLimit || freshEvent.purseCrore * 100;
+          const nextPlayers = { ...(liveRoom.players || {}) };
+          const nextTeamAssignments = { ...(liveRoom.teamAssignments || {}) };
+
+          // Replace any AI bot currently holding this user's franchise
+          for (const [existingUid, existingPlayer] of Object.entries(nextPlayers)) {
+            if (existingPlayer?.isBot && existingPlayer?.teamCode === teamCode) {
+              delete nextPlayers[existingUid];
+              delete nextTeamAssignments[existingUid];
+            }
+          }
+
+          nextPlayers[user.uid] = {
+            uid: user.uid,
+            displayName: `${teamCode} · ${user.displayName || 'Cricket Owner'}`,
+            photoURL:
+              user.photoURL ||
+              `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.uid)}`,
+            teamCode,
+          };
+          nextTeamAssignments[user.uid] = teamCode;
+
+          const patch: Record<string, any> = {
+            players: nextPlayers,
+            teamAssignments: nextTeamAssignments,
+            lastActivityAt: serverTimestamp(),
+          };
+          if (!liveRoom.squads?.[teamCode]) {
+            patch[`squads.${teamCode}`] = [];
+          }
+          if (liveRoom.purses?.[teamCode] === undefined) {
+            patch[`purses.${teamCode}`] = purseLakhs;
+          }
+
+          await updateDoc(roomRef, patch);
+          return {
+            room: {
+              ...liveRoom,
+              players: nextPlayers,
+              teamAssignments: nextTeamAssignments,
+              squads: liveRoom.squads?.[teamCode]
+                ? liveRoom.squads
+                : { ...(liveRoom.squads || {}), [teamCode]: [] },
+              purses:
+                liveRoom.purses?.[teamCode] !== undefined
+                  ? liveRoom.purses
+                  : { ...(liveRoom.purses || {}), [teamCode]: purseLakhs },
+            },
+          };
+        }
+      }
+    }
+
+    return {
+      room: null,
+      reason: 'Only confirmed franchise ticket holders can enter this official tournament room.',
+    };
   },
 
   /**

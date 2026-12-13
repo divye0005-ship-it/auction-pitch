@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowRight, Calendar, ExternalLink, MapPin, ShieldCheck, Ticket, UserCheck } from 'lucide-react';
-import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
+import { ArrowRight, Calendar, ExternalLink, MapPin, ShieldCheck, Smartphone, Ticket, UserCheck } from 'lucide-react';
+import { OFFLINE_EVENT_CONFIG, buildOfflineEventUpiLinks } from '../data/offlineEvent';
 
 interface OfflineEventBannerProps {
   variant?: 'hero' | 'compact';
   onBookTicket: () => void;
   onNavigate?: (path: string) => void;
+  directUpi?: boolean;
   className?: string;
 }
 
@@ -13,9 +14,11 @@ const OfflineEventBanner: React.FC<OfflineEventBannerProps> = ({
   variant = 'hero',
   onBookTicket,
   onNavigate,
+  directUpi = false,
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const upi = buildOfflineEventUpiLinks(1);
 
   const handleNav = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
     if (!onNavigate) return;
@@ -254,25 +257,77 @@ const OfflineEventBanner: React.FC<OfflineEventBannerProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={onBookTicket}
-              className="flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-105 active:scale-[0.99] text-black font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-amber-500/25 whitespace-nowrap"
-            >
-              <Ticket className="w-4 h-4 shrink-0" />
-              <span>Book Your Ticket Now · ₹999</span>
-              <ArrowRight className="w-4 h-4 shrink-0" />
-            </button>
+          {directUpi ? (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <a
+                  href={upi.any}
+                  target={upi.linkTarget}
+                  rel={upi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-105 active:scale-[0.99] text-black font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-500/25 whitespace-nowrap"
+                >
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>Buy Ticket · Pay ₹999 via UPI</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" />
+                </a>
 
-            <a
-              href={OFFLINE_EVENT_CONFIG.primarySeoSlug}
-              onClick={(e) => handleNav(e, OFFLINE_EVENT_CONFIG.primarySeoSlug)}
-              className="py-3.5 px-5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white font-bold text-xs uppercase tracking-wider text-center transition-colors whitespace-nowrap"
-            >
-              Full Delhi Event Guide
-            </a>
-          </div>
+                <button
+                  type="button"
+                  onClick={onBookTicket}
+                  className="py-3.5 px-5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white font-bold text-xs uppercase tracking-wider text-center transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  Confirm Seat / QR
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <a
+                  href={upi.gpay}
+                  target={upi.linkTarget}
+                  rel={upi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="py-2 px-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-[11px] font-bold text-center transition-colors"
+                >
+                  Pay via GPay · ₹999
+                </a>
+                <a
+                  href={upi.phonepe}
+                  target={upi.linkTarget}
+                  rel={upi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="py-2 px-2 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/35 text-purple-100 text-[11px] font-bold text-center transition-colors"
+                >
+                  PhonePe · ₹999
+                </a>
+                <a
+                  href={upi.paytm}
+                  target={upi.linkTarget}
+                  rel={upi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="py-2 px-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/35 text-cyan-100 text-[11px] font-bold text-center transition-colors"
+                >
+                  Paytm · ₹999
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={onBookTicket}
+                className="flex-1 py-3.5 px-6 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-105 active:scale-[0.99] text-black font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg shadow-amber-500/25 whitespace-nowrap"
+              >
+                <Ticket className="w-4 h-4 shrink-0" />
+                <span>Book Your Ticket Now · ₹999</span>
+                <ArrowRight className="w-4 h-4 shrink-0" />
+              </button>
+
+              <a
+                href={OFFLINE_EVENT_CONFIG.primarySeoSlug}
+                onClick={(e) => handleNav(e, OFFLINE_EVENT_CONFIG.primarySeoSlug)}
+                className="py-3.5 px-5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/15 text-white font-bold text-xs uppercase tracking-wider text-center transition-colors whitespace-nowrap"
+              >
+                Full Delhi Event Guide
+              </a>
+            </div>
+          )}
         </div>
       </div>
     </section>

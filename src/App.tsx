@@ -780,20 +780,20 @@ export default function App() {
     await handleJoinRoomById(joinCode);
   };
 
-  const handleEnterLiveTournament = async (roomId: string) => {
+  const handleEnterLiveTournament = async (roomId: string, eventId?: string) => {
     if (!user) {
       setPendingOpenRoomsAfterLogin(true);
       await handleLogin();
       return;
     }
     try {
-      const liveRoom = await dbService.getRoom(roomId);
+      const { room: liveRoom, reason } = await eventService.ensureUserInLiveTournamentRoom(
+        roomId,
+        user,
+        eventId
+      );
       if (!liveRoom) {
-        showToast('The live Mini Auction room has not launched yet. Starts soon!');
-        return;
-      }
-      if (!liveRoom.players?.[user.uid] && !isAdmin) {
-        showToast('Only confirmed franchise ticket holders can enter this official tournament room.');
+        showToast(reason || 'The live Mini Auction room has not launched yet. Starts soon!');
         return;
       }
       setRoom(liveRoom);
@@ -2025,7 +2025,6 @@ export default function App() {
                       handleLogin();
                     }}
                     onEnterLiveTournament={handleEnterLiveTournament}
-                    onStartInstantFreeTeam={(teamCode, mode) => handleStartFreeTeamGame(teamCode, mode)}
                     onNotify={showToast}
                     openSelectorSignal={openMiniSelectorSignal}
                   />

@@ -33,8 +33,7 @@ import { sanitizeUserError } from '../lib/errorMessages';
 interface PinnedTournamentEventsProps {
   user: UserProfile | null;
   onRequireLogin: () => void;
-  onEnterLiveTournament: (roomId: string) => void;
-  onStartInstantFreeTeam?: (teamCode: IplTeamCode, mode: 'mini' | 'mega') => void;
+  onEnterLiveTournament: (roomId: string, eventId?: string) => void;
   onNotify?: (msg: string) => void;
   openSelectorSignal?: number;
   maxDisplay?: number;
@@ -64,7 +63,6 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
   user,
   onRequireLogin,
   onEnterLiveTournament,
-  onStartInstantFreeTeam,
   onNotify,
   openSelectorSignal = 0,
   maxDisplay,
@@ -175,7 +173,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           if (hasTicket) {
             setActiveModalEventId(null);
             onNotify?.(`${res.event.title} has started on time! Entering live auction...`);
-            onEnterLiveTournament(res.room.roomId);
+            onEnterLiveTournament(res.room.roomId, res.event.eventId);
           } else {
             onNotify?.(`${res.event.title} auto-started on time (Room ${res.room.roomId})!`);
           }
@@ -211,7 +209,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
       if (updatedEvent.status === 'live' && updatedEvent.liveRoomId) {
         setActiveModalEventId(null);
         onNotify?.(`${ticket.teamCode} Free Pass auto-confirmed! Entering live auction...`);
-        onEnterLiveTournament(updatedEvent.liveRoomId);
+        onEnterLiveTournament(updatedEvent.liveRoomId, updatedEvent.eventId);
         return;
       }
 
@@ -226,7 +224,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           );
           setActiveModalEventId(null);
           onNotify?.(`${ticket.teamCode} Free Pass auto-confirmed! Auction is LIVE — entering now...`);
-          onEnterLiveTournament(started.room.roomId);
+          onEnterLiveTournament(started.room.roomId, started.event.eventId);
           return;
         }
       }
@@ -282,8 +280,62 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
   const handleOpenTeamPicker = (eventId: string) => {
     setActiveModalEventId(eventId);
-    // Load user bookings lazily on modal open (10-min cache) instead of every tab render
-    loadEvents(false, true);
+    // Always fetch this single event fresh (1 doc read) so live status & liveRoomId are never stale from cache
+    eventService.getFreshEvent(eventId).then((fresh) => {
+      if (!fresh) return;
+      setPinnedEvents((prev) => {
+        const exists = prev.some((e) => e.eventId === fresh.eventId);
+        return exists ? prev.map((e) => (e.eventId === fresh.eventId ? fresh : e)) : [fresh, ...prev];
+      });
+    });
+    if (user?.uid) {
+      eventService.getUserBookings(user.uid, false).then((myHistory) => {
+        setUserBookings(myHistory);
+      });
+    }
+  };
+
+  const handleCheckAndEnterLive = async (ev: TournamentEventDoc) => {
+    if (!user) {
+      setActiveModalEventId(null);
+      onRequireLogin();
+      return;
+    }
+    setAutoStartingEventId(ev.eventId);
+    try {
+      const fresh = (await eventService.getFreshEvent(ev.eventId)) || ev;
+      setPinnedEvents((prev) =>
+        prev.map((item) => (item.eventId === fresh.eventId ? fresh : item))
+      );
+
+      if (fresh.status === 'live' && fresh.liveRoomId) {
+        setActiveModalEventId(null);
+        onEnterLiveTournament(fresh.liveRoomId, fresh.eventId);
+        return;
+      }
+
+      const startMs = getEventStartTimeMs(fresh);
+      if (startMs > 0 && Date.now() >= startMs) {
+        const started = await eventService.autoStartScheduledEventIfDue(fresh.eventId, user);
+        if (started) {
+          autoStartedIdsRef.current.add(fresh.eventId);
+          setPinnedEvents((prev) =>
+            prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
+          );
+          setActiveModalEventId(null);
+          onEnterLiveTournament(started.room.roomId, started.event.eventId);
+          return;
+        }
+      }
+
+      onNotify?.(
+        `Your seat is locked! ${fresh.title} live multiplayer room opens automatically at ${formatEventStartLabel(
+          fresh.startTimeIso
+        )}.`
+      );
+    } finally {
+      setAutoStartingEventId((cur) => (cur === ev.eventId ? null : cur));
+    }
   };
 
   // Ensure nowTick is referenced so countdowns update every second
@@ -455,7 +507,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onEnterLiveTournament(ev.liveRoomId!);
+                              onEnterLiveTournament(ev.liveRoomId!, ev.eventId);
                             }}
                             className="w-full sm:w-auto px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-black font-black text-xs sm:text-sm uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer shadow-lg shadow-amber-500/25 whitespace-nowrap"
                           >
@@ -584,7 +636,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onEnterLiveTournament(ev.liveRoomId!);
+                          onEnterLiveTournament(ev.liveRoomId!, ev.eventId);
                         }}
                         className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-extrabold text-[11px] inline-flex items-center gap-1 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
                       >
@@ -818,29 +870,32 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                             type="button"
                             onClick={() => {
                               setActiveModalEventId(null);
-                              onEnterLiveTournament(modalEvent.liveRoomId!);
+                              onEnterLiveTournament(modalEvent.liveRoomId!, modalEvent.eventId);
                             }}
                             className="px-5 py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
                           >
                             <span>Enter Live Auction</span>
                             <ArrowRight className="w-4 h-4" />
                           </button>
-                        ) : isFree && onStartInstantFreeTeam ? (
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setActiveModalEventId(null);
-                              onStartInstantFreeTeam(
-                                modalActiveTicket.teamCode,
-                                modalEvent.auctionType === 'mega' ? 'mega' : 'mini'
-                              );
-                            }}
-                            className="px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                            disabled={autoStartingEventId === modalEvent.eventId}
+                            onClick={() => handleCheckAndEnterLive(modalEvent)}
+                            className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-emerald-400/40 text-emerald-200 font-extrabold text-xs uppercase tracking-wider inline-flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
                           >
-                            <span>Play Free Now ({modalActiveTicket.teamCode})</span>
-                            <ArrowRight className="w-4 h-4" />
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 ${
+                                autoStartingEventId === modalEvent.eventId ? 'animate-spin' : ''
+                              }`}
+                            />
+                            <span>
+                              {autoStartingEventId === modalEvent.eventId
+                                ? 'Checking Live Room...'
+                                : 'Check & Enter Live Room'}
+                            </span>
                           </button>
-                        ) : null}
+                        )}
                       </div>
                     </div>
                   )}
@@ -1021,7 +1076,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
             onNotify?.(
               `${ticket.teamCode} Pass confirmed! Entering ${updatedEvent.title} live room...`
             );
-            onEnterLiveTournament(updatedEvent.liveRoomId);
+            onEnterLiveTournament(updatedEvent.liveRoomId, updatedEvent.eventId);
           } else {
             onNotify?.(
               `${ticket.teamCode} Pass (Seat #${ticket.slotNumber}) confirmed for ${updatedEvent.title} (${formatEventStartLabel(

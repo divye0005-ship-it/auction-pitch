@@ -5,7 +5,7 @@ import AdUnit from '../components/AdUnit';
 import { ADSENSE_SLOTS } from '../lib/adsense';
 import OfflineEventBanner from '../components/OfflineEventBanner';
 import OfflineEventBookingModal from '../components/OfflineEventBookingModal';
-import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
+import { OFFLINE_EVENT_CONFIG, buildOfflineEventUpiLinks } from '../data/offlineEvent';
 import {
   Wallet,
   Users,
@@ -23,6 +23,8 @@ import {
   Layers,
   CheckCircle2,
   Cookie,
+  Smartphone,
+  Ticket,
 } from 'lucide-react';
 
 interface SeoLandingPageProps {
@@ -40,6 +42,7 @@ export default function SeoLandingPage({
 }: SeoLandingPageProps) {
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [showOfflineModal, setShowOfflineModal] = useState(false);
+  const offlineUpi = buildOfflineEventUpiLinks(1);
 
   const canonicalUrl = `${BASE_URL}${page.slug}`;
   const totalGuides = SEO_SLUGS.length;
@@ -255,6 +258,18 @@ export default function SeoLandingPage({
               <span>All Guides & Hub</span>
             </a>
 
+            {page.isOfflineEventPage && (
+              <a
+                href={offlineUpi.any}
+                target={offlineUpi.linkTarget}
+                rel={offlineUpi.linkTarget ? 'noopener noreferrer' : undefined}
+                className="px-3.5 sm:px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-black font-black uppercase text-xs tracking-wider hover:brightness-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(245,158,11,0.35)] flex items-center gap-1.5 whitespace-nowrap"
+              >
+                <Ticket className="w-3.5 h-3.5" />
+                <span>Buy Ticket ₹999</span>
+              </a>
+            )}
+
             <button
               onClick={handlePlayClick}
               className="px-4 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black uppercase text-xs tracking-wider hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(34,211,238,0.35)] flex items-center gap-1.5 cursor-pointer"
@@ -318,29 +333,59 @@ export default function SeoLandingPage({
           </p>
 
           {/* Primary Action Buttons */}
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <button
-              onClick={handlePlayClick}
-              className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 via-cyan-300 to-blue-500 text-black font-black uppercase text-sm tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(34,211,238,0.4)] flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Launch Auction Now Free</span>
-            </button>
+          {page.isOfflineEventPage ? (
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5">
+                <a
+                  href={offlineUpi.any}
+                  target={offlineUpi.linkTarget}
+                  rel={offlineUpi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-black font-black uppercase text-sm tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(245,158,11,0.45)] flex items-center justify-center gap-2"
+                >
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>Buy Ticket · Pay ₹999 via UPI</span>
+                </a>
 
-            <a
-              href="/cricket-auction-hub"
-              onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')}
-              className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Layers className="w-4 h-4 text-cyan-400" />
-              <span>Explore All {totalGuides} Guides</span>
-            </a>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOfflineModal(true)}
+                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-amber-400/40 text-amber-200 font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Ticket className="w-4 h-4 text-amber-300" />
+                  <span>Confirm Seat / Scan QR</span>
+                </button>
+              </div>
+              <p className="text-[11px] text-emerald-300 font-semibold">
+                Instant UPI App Pay (₹999 prefilled to {OFFLINE_EVENT_CONFIG.upiId}) • Tentative Date: {OFFLINE_EVENT_CONFIG.tentativeDate}, Delhi • 100% Refund Guarantee if minimum responses are not met
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                <button
+                  onClick={handlePlayClick}
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 via-cyan-300 to-blue-500 text-black font-black uppercase text-sm tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(34,211,238,0.4)] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Launch Auction Now Free</span>
+                </button>
 
-          {/* Notice of authenticity */}
-          <p className="text-[11px] text-slate-500 mt-4">
-            * 100% Free browser simulation • No downloads or mandatory accounts required • Virtual in-game currency
-          </p>
+                <a
+                  href="/cricket-auction-hub"
+                  onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')}
+                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-sm tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Layers className="w-4 h-4 text-cyan-400" />
+                  <span>Explore All {totalGuides} Guides</span>
+                </a>
+              </div>
+
+              {/* Notice of authenticity */}
+              <p className="text-[11px] text-slate-500 mt-4">
+                * 100% Free browser simulation • No downloads or mandatory accounts required • Virtual in-game currency
+              </p>
+            </>
+          )}
 
           {/* Optional Quick Facts Strip */}
           {page.quickFacts && page.quickFacts.length > 0 && (
@@ -367,6 +412,7 @@ export default function SeoLandingPage({
           <div className="mb-14 sm:mb-16">
             <OfflineEventBanner
               variant="hero"
+              directUpi
               onBookTicket={() => setShowOfflineModal(true)}
               onNavigate={onNavigate}
             />
@@ -574,13 +620,25 @@ export default function SeoLandingPage({
                 </div>
               </div>
 
-              <button
-                onClick={handlePlayClick}
-                className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Play className="w-3.5 h-3.5 text-cyan-400 fill-current" />
-                <span>Start Playing</span>
-              </button>
+              {page.isOfflineEventPage ? (
+                <a
+                  href={offlineUpi.any}
+                  target={offlineUpi.linkTarget}
+                  rel={offlineUpi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-105 text-black font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+                >
+                  <Smartphone className="w-3.5 h-3.5" />
+                  <span>Buy Ticket · Pay ₹999 UPI</span>
+                </a>
+              ) : (
+                <button
+                  onClick={handlePlayClick}
+                  className="w-full py-3.5 rounded-xl bg-white/10 hover:bg-white/15 text-white font-black text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 text-cyan-400 fill-current" />
+                  <span>Start Playing</span>
+                </button>
+              )}
             </div>
           </aside>
         </div>
@@ -697,35 +755,69 @@ export default function SeoLandingPage({
         )}
 
         {/* Final High-Contrast CTA Banner */}
-        <section className="p-8 sm:p-12 rounded-[2.5rem] bg-gradient-to-r from-cyan-950/60 via-[#0c1017] to-blue-950/60 border border-cyan-500/30 text-center relative overflow-hidden shadow-2xl">
-          <div className="max-w-2xl mx-auto relative z-10">
-            <span className="text-xs font-black text-cyan-400 uppercase tracking-[0.25em] block mb-3">
-              Ready to Win the Auction?
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-4 font-display">
-              Step Into the Gavel Room Right Now
-            </h2>
-            <p className="text-sm sm:text-base text-slate-300 mb-8 leading-relaxed">
-              No registration needed. Start with ₹100 Crore, place live bids, and craft your championship cricket squad in minutes.
-            </p>
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-              <button
-                onClick={handlePlayClick}
-                className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(34,211,238,0.4)] flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Play Auction Pitch Free</span>
-              </button>
-              <a
-                href="/cricket-auction-hub"
-                onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')}
-                className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
-              >
-                Browse All Guides
-              </a>
+        {page.isOfflineEventPage ? (
+          <section className="p-8 sm:p-12 rounded-[2.5rem] bg-gradient-to-r from-amber-950/60 via-[#0c1017] to-yellow-950/50 border border-amber-400/40 text-center relative overflow-hidden shadow-2xl">
+            <div className="max-w-2xl mx-auto relative z-10">
+              <span className="text-xs font-black text-amber-300 uppercase tracking-[0.25em] block mb-3">
+                Tentative Date: {OFFLINE_EVENT_CONFIG.tentativeDate} · Delhi
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-4 font-display">
+                Book Your Offline IPL Auction Ticket Now
+              </h2>
+              <p className="text-sm sm:text-base text-slate-300 mb-8 leading-relaxed">
+                Pay ₹999 directly via UPI (Google Pay, PhonePe, Paytm, BHIM) to reserve your audience seat for Real Auction Delhi organized by {OFFLINE_EVENT_CONFIG.organizerName}. 100% refund guaranteed if minimum required responses are not reached.
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                <a
+                  href={offlineUpi.any}
+                  target={offlineUpi.linkTarget}
+                  rel={offlineUpi.linkTarget ? 'noopener noreferrer' : undefined}
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-black font-black uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(245,158,11,0.4)] flex items-center justify-center gap-2"
+                >
+                  <Smartphone className="w-4 h-4 shrink-0" />
+                  <span>Buy Ticket · Pay ₹999 via UPI</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setShowOfflineModal(true)}
+                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/15 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+                >
+                  Confirm Seat / Scan QR
+                </button>
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        ) : (
+          <section className="p-8 sm:p-12 rounded-[2.5rem] bg-gradient-to-r from-cyan-950/60 via-[#0c1017] to-blue-950/60 border border-cyan-500/30 text-center relative overflow-hidden shadow-2xl">
+            <div className="max-w-2xl mx-auto relative z-10">
+              <span className="text-xs font-black text-cyan-400 uppercase tracking-[0.25em] block mb-3">
+                Ready to Win the Auction?
+              </span>
+              <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight mb-4 font-display">
+                Step Into the Gavel Room Right Now
+              </h2>
+              <p className="text-sm sm:text-base text-slate-300 mb-8 leading-relaxed">
+                No registration needed. Start with ₹100 Crore, place live bids, and craft your championship cricket squad in minutes.
+              </p>
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                <button
+                  onClick={handlePlayClick}
+                  className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-cyan-400 to-blue-500 text-black font-black uppercase text-xs tracking-widest hover:scale-105 active:scale-95 transition-all shadow-[0_0_30px_rgba(34,211,238,0.4)] flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Play Auction Pitch Free</span>
+                </button>
+                <a
+                  href="/cricket-auction-hub"
+                  onClick={(e) => handleLinkClick(e, '/cricket-auction-hub')}
+                  className="w-full sm:w-auto px-6 py-4 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs uppercase tracking-wider transition-all cursor-pointer"
+                >
+                  Browse All Guides
+                </a>
+              </div>
+            </div>
+          </section>
+        )}
       </main>
 
       {/* Footer */}
