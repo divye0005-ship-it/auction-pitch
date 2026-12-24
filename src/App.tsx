@@ -397,8 +397,7 @@ export default function App() {
               return;
             }
             if (hasTicket) {
-              showToast(`${res.event.title} is LIVE! Entering auction automatically...`);
-              setRoom(res.room);
+              showToast(`${res.event.title} is LIVE! Tap "Enter Live" to join.`);
             } else {
               showToast(`${res.event.title} auto-started on time!`);
             }

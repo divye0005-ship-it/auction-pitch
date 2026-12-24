@@ -137,11 +137,12 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     }
   }, [autoSlotInfo.targetEventId, myAutoMiniHint]);
 
-  // If the user has a booked team for this auto-mini slot, auto-start & enter right when the clock hits :00 or :30!
+  // If the user has a booked team for this auto-mini slot, ensure the room is live on time
+  // WITHOUT auto-entering — the user must explicitly tap "Enter Live".
   useEffect(() => {
     if (!user?.uid || !myAutoMiniTicketInActiveSlot) return;
     if (autoStartedIdsRef.current.has(autoSlotInfo.targetEventId)) return;
-    if (activeAutoMiniEvent.status === 'completed') return;
+    if (activeAutoMiniEvent.status === 'completed' || activeAutoMiniEvent.status === 'live') return;
     if (nowTick < autoSlotInfo.targetSlotStartMs) return;
 
     autoStartedIdsRef.current.add(autoSlotInfo.targetEventId);
@@ -155,9 +156,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           return;
         }
         setAutoMiniDoc(res.event);
-        setActiveModalEventId(null);
-        onNotify?.(`IPL Mini Auction (${autoSlotInfo.labelTime}) is LIVE! Entering now...`);
-        onEnterLiveTournament(res.room.roomId, res.event.eventId);
+        onNotify?.(`IPL Mini Auction (${autoSlotInfo.labelTime}) is LIVE! Tap "Enter Live" when ready.`);
       })
       .catch(() => {
         autoStartedIdsRef.current.delete(autoSlotInfo.targetEventId);
@@ -264,9 +263,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
             prev.map((item) => (item.eventId === res.event.eventId ? res.event : item))
           );
           if (hasTicket) {
-            setActiveModalEventId(null);
-            onNotify?.(`${res.event.title} has started on time! Entering live auction...`);
-            onEnterLiveTournament(res.room.roomId, res.event.eventId);
+            onNotify?.(`${res.event.title} is LIVE! Tap "Enter Live" when ready.`);
           } else {
             onNotify?.(`${res.event.title} auto-started on time (Room ${res.room.roomId})!`);
           }
