@@ -21,7 +21,13 @@ import {
   TournamentEventDoc,
   UserProfile,
 } from '../types';
-import { AUCTION_FORMAT_RULES, IPL_TEAMS, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
+import {
+  AUCTION_FORMAT_RULES,
+  AUTO_MINI_AUCTION_CONFIG,
+  IPL_TEAMS,
+  MINI_AUCTION_CONFIG,
+  isAdminEmail,
+} from '../data/iplTeams';
 import { safeGetItem, safeJsonParse, safeSetItem } from '../lib/safeRuntime';
 import { dbService, isCircuitBreakerActive, tripCircuitBreaker } from './dbService';
 import { isQuotaExceededError } from '../lib/errorMessages';
@@ -82,6 +88,109 @@ export function isMiniAuctionExpired(
 ): boolean {
   const expiryMs = getMiniAuctionExpiryTimeMs(ev);
   return expiryMs !== null && nowMs >= expiryMs;
+}
+
+// ============================================================================
+// 24/7 Automatic Mini IPL Auction (Every 30 Minutes — :00 and :30)
+// ============================================================================
+
+export function isAutoMiniEventId(eventId?: string | null): boolean {
+  return Boolean(eventId && /^auto-mini-\d+$/.test(eventId));
+}
+
+export function getAutoMiniSlotIndex(ms: number): number {
+  return Math.floor(ms / AUTO_MINI_AUCTION_CONFIG.intervalMs);
+}
+
+export function getAutoMiniEventId(slotStartMs: number): string {
+  return `${AUTO_MINI_AUCTION_CONFIG.idPrefix}${getAutoMiniSlotIndex(slotStartMs)}`;
+}
+
+export function getAutoMiniSlotStartMsFromEventId(eventId: string): number | null {
+  if (!isAutoMiniEventId(eventId)) return null;
+  const idx = parseInt(eventId.slice(AUTO_MINI_AUCTION_CONFIG.idPrefix.length), 10);
+  if (!Number.isFinite(idx) || idx <= 0) return null;
+  return idx * AUTO_MINI_AUCTION_CONFIG.intervalMs;
+}
+
+export function formatSlotTimeOnly(ms: number): string {
+  const dt = new Date(ms);
+  if (Number.isNaN(dt.getTime())) return 'Soon';
+  return dt.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+export interface AutoMiniSlotInfo {
+  currentSlotStartMs: number;
+  currentEventId: string;
+  nextSlotStartMs: number;
+  nextEventId: string;
+  targetSlotStartMs: number;
+  targetEventId: string;
+  isInStartWindow: boolean;
+  labelTime: string;
+  nextLabelTime: string;
+  msUntilTarget: number;
+  msUntilNextSlot: number;
+}
+
+/**
+ * Pure zero-read deterministic 30-minute slot calculator:
+ * - Arrive at 1:30 -> joins 1:30 auction
+ * - Arrive at 1:59 -> still joins 1:30 auction
+ * - Arrive at 2:00 -> joins 2:00 auction
+ */
+export function getAutoMiniSlotInfo(nowMs: number = Date.now()): AutoMiniSlotInfo {
+  const interval = AUTO_MINI_AUCTION_CONFIG.intervalMs;
+  const currentSlotStartMs = Math.floor(nowMs / interval) * interval;
+  const nextSlotStartMs = currentSlotStartMs + interval;
+  const targetSlotStartMs = currentSlotStartMs;
+  const targetEventId = getAutoMiniEventId(targetSlotStartMs);
+
+  return {
+    currentSlotStartMs,
+    currentEventId: getAutoMiniEventId(currentSlotStartMs),
+    nextSlotStartMs,
+    nextEventId: getAutoMiniEventId(nextSlotStartMs),
+    targetSlotStartMs,
+    targetEventId,
+    isInStartWindow: true,
+    labelTime: formatSlotTimeOnly(targetSlotStartMs),
+    nextLabelTime: formatSlotTimeOnly(nextSlotStartMs),
+    msUntilTarget: 0,
+    msUntilNextSlot: Math.max(0, nextSlotStartMs - nowMs),
+  };
+}
+
+export function buildAutoMiniEventDoc(slotStartMs: number): TournamentEventDoc {
+  const alignedStartMs =
+    Math.floor(slotStartMs / AUTO_MINI_AUCTION_CONFIG.intervalMs) *
+    AUTO_MINI_AUCTION_CONFIG.intervalMs;
+  const eventId = getAutoMiniEventId(alignedStartMs);
+  const slotLabel = formatSlotTimeOnly(alignedStartMs);
+  return {
+    eventId,
+    title: `${AUTO_MINI_AUCTION_CONFIG.titlePrefix} · ${slotLabel}`,
+    auctionType: 'mini',
+    isPinned: true,
+    startTimeIso: new Date(alignedStartMs).toISOString(),
+    startTimeMs: alignedStartMs,
+    status: 'booking_open',
+    liveRoomId: null,
+    originalPrice: 0,
+    dealPrice: 0,
+    prizeLabel: AUTO_MINI_AUCTION_CONFIG.prizeLabel,
+    purseCrore: AUTO_MINI_AUCTION_CONFIG.purseCrore,
+    minSquadSize: AUTO_MINI_AUCTION_CONFIG.minSquadSize,
+    maxSquadSize: AUTO_MINI_AUCTION_CONFIG.maxSquadSize,
+    maxOverseas: AUTO_MINI_AUCTION_CONFIG.maxOverseas,
+    seats: createEmptySeats(),
+    createdAt: alignedStartMs,
+    updatedAt: Date.now(),
+  };
 }
 
 function createEmptySeats(): Record<string, EventTicketSlot | null> {
@@ -439,6 +548,10 @@ export const eventService = {
           sawEndedLegacy = true;
           continue;
         }
+        if (isAutoMiniEventId(ev.eventId) && ev.status === 'completed') {
+          expired.push(ev);
+          continue;
+        }
         if (isMiniAuctionExpired(ev, now)) {
           expired.push(ev);
         } else {
@@ -532,8 +645,13 @@ export const eventService = {
   async getPinnedEvents(forceRefresh = false): Promise<TournamentEventDoc[]> {
     const all = await this.getAllEvents(forceRefresh);
     const now = Date.now();
+    // Auto 30-min Mini Auctions are displayed cleanly via the dedicated 24/7 live banner
     return all.filter(
-      (e) => e.isPinned !== false && e.status !== 'completed' && !isMiniAuctionExpired(e, now)
+      (e) =>
+        e.isPinned !== false &&
+        e.status !== 'completed' &&
+        !isAutoMiniEventId(e.eventId) &&
+        !isMiniAuctionExpired(e, now)
     );
   },
 
@@ -569,17 +687,30 @@ export const eventService = {
    * Ensures users opening an event modal always see live status & liveRoomId immediately (no stale cache).
    */
   async getFreshEvent(eventId: string): Promise<TournamentEventDoc | null> {
-    if (!eventId || eventId === ENDED_LEGACY_EVENT_ID || isCircuitBreakerActive()) return null;
+    if (!eventId || eventId === ENDED_LEGACY_EVENT_ID) return null;
+    const isAutoMini = isAutoMiniEventId(eventId);
+    const autoSlotStart = isAutoMini ? getAutoMiniSlotStartMsFromEventId(eventId) : null;
+    if (isCircuitBreakerActive()) {
+      const cached = memoryEventsCache?.data.find((e) => e.eventId === eventId);
+      if (cached) return cached;
+      return autoSlotStart ? buildAutoMiniEventDoc(autoSlotStart) : null;
+    }
     try {
       const snap = await getDoc(doc(db, 'events', eventId));
       if (!snap.exists()) {
+        if (autoSlotStart) {
+          // Slot has not had its first booking yet — return virtual open FREE event (0 writes!)
+          return buildAutoMiniEventDoc(autoSlotStart);
+        }
         removeEventFromCache(eventId);
         return null;
       }
       const normalized = normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, snap.id);
-      if (isMiniAuctionExpired(normalized)) {
-        void this.cleanupExpiredMiniAuctions([normalized]);
-        return null;
+      if (normalized.status === 'completed' || isMiniAuctionExpired(normalized)) {
+        if (isMiniAuctionExpired(normalized)) {
+          void this.cleanupExpiredMiniAuctions([normalized]);
+        }
+        return normalized.status === 'completed' ? normalized : null;
       }
       upsertEventInCache(normalized);
       return normalized;
@@ -587,8 +718,58 @@ export const eventService = {
       if (isQuotaExceededError(err)) {
         tripCircuitBreaker();
       }
-      return memoryEventsCache?.data.find((e) => e.eventId === eventId) || null;
+      const cached = memoryEventsCache?.data.find((e) => e.eventId === eventId);
+      if (cached) return cached;
+      return autoSlotStart ? buildAutoMiniEventDoc(autoSlotStart) : null;
     }
+  },
+
+  /**
+   * Marks a 24/7 Auto Mini IPL Auction as completed right after all players finish
+   * so no new users enter the finished slot.
+   */
+  async markAutoMiniCompleted(eventId: string, roomId?: string): Promise<void> {
+    if (!isAutoMiniEventId(eventId) || !auth.currentUser || isCircuitBreakerActive()) return;
+    try {
+      const eventRef = doc(db, 'events', eventId);
+      const snap = await getDoc(eventRef);
+      if (!snap.exists()) return;
+      const ev = snap.data() as Partial<TournamentEventDoc>;
+      if (ev.status === 'completed') {
+        removeEventFromCache(eventId);
+        return;
+      }
+      if (roomId && ev.liveRoomId && ev.liveRoomId !== roomId) return;
+      await updateDoc(eventRef, {
+        status: 'completed',
+        liveRoomId: null,
+        updatedAt: Date.now(),
+      });
+      removeEventFromCache(eventId);
+    } catch {
+      // Safe best-effort cleanup (another player or 2h rule may already handle it)
+    }
+  },
+
+  /**
+   * Deletes a finished 24/7 Auto Mini Auction room & event once players exit the results screen.
+   */
+  async abandonFinishedAutoMiniRoom(eventId?: string | null, roomId?: string | null): Promise<void> {
+    if (!eventId || !isAutoMiniEventId(eventId) || !auth.currentUser || isCircuitBreakerActive()) return;
+    await this.markAutoMiniCompleted(eventId, roomId || undefined);
+    if (roomId && !roomId.startsWith('solo_') && !roomId.startsWith('local_')) {
+      try {
+        await deleteDoc(doc(db, 'rooms', roomId));
+      } catch {
+        // Ignore if another player already cleaned it up
+      }
+    }
+    try {
+      await deleteDoc(doc(db, 'events', eventId));
+    } catch {
+      // Ignore if already removed
+    }
+    removeEventFromCache(eventId);
   },
 
   /**
@@ -932,13 +1113,17 @@ export const eventService = {
     try {
       result = await runTransaction(db, async (tx) => {
       const snap = await tx.get(eventRef);
-      if (!snap.exists() && eventId !== MINI_AUCTION_CONFIG.eventId) {
+      const isAutoMini = isAutoMiniEventId(eventId);
+      const autoSlotStart = isAutoMini ? getAutoMiniSlotStartMsFromEventId(eventId) : null;
+      if (!snap.exists() && eventId !== MINI_AUCTION_CONFIG.eventId && !autoSlotStart) {
         throw new Error('This scheduled auction event no longer exists.');
       }
 
       const currentEvent: TournamentEventDoc = snap.exists()
         ? normalizeEventDoc(snap.data() as Partial<TournamentEventDoc>, eventId)
-        : buildDefaultMiniEventDoc();
+        : autoSlotStart
+          ? buildAutoMiniEventDoc(autoSlotStart)
+          : buildDefaultMiniEventDoc();
 
       if (currentEvent.status === 'completed') {
         throw new Error('This auction has already completed.');

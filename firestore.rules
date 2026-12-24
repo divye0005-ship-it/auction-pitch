@@ -258,6 +258,13 @@ service cloud.firestore {
           (
             !exists(/databases/$(database)/documents/events/$(resource.data.eventId)) ||
             (
+              resource.data.eventId.matches('^auto-mini-[0-9]+$') &&
+              (
+                resource.data.status == 'finished' ||
+                get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.status == 'completed'
+              )
+            ) ||
+            (
               'auctionType' in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data &&
               get(/databases/$(database)/documents/events/$(resource.data.eventId)).data.auctionType == 'mini' &&
               'startTimeMs' in get(/databases/$(database)/documents/events/$(resource.data.eventId)).data &&
@@ -281,7 +288,24 @@ service cloud.firestore {
         isValidId(eventId) &&
         isValidTournamentEvent(request.resource.data) &&
         request.resource.data.eventId == eventId &&
-        (isAdmin() || (eventId == 'ipl-mini-auction-2026' && request.resource.data.status == 'booking_open'));
+        (
+          isAdmin() ||
+          (eventId == 'ipl-mini-auction-2026' && request.resource.data.status == 'booking_open') ||
+          (
+            eventId.matches('^auto-mini-[0-9]+$') &&
+            request.resource.data.auctionType == 'mini' &&
+            request.resource.data.dealPrice == 0 &&
+            request.resource.data.originalPrice == 0 &&
+            request.resource.data.isPinned == true &&
+            request.resource.data.status == 'booking_open' &&
+            request.resource.data.liveRoomId == null &&
+            'startTimeMs' in request.resource.data &&
+            request.resource.data.startTimeMs is number &&
+            request.resource.data.startTimeMs % 1800000 == 0 &&
+            request.resource.data.startTimeMs >= request.time.toMillis() - 1800000 &&
+            request.resource.data.startTimeMs <= request.time.toMillis() + 3600000
+          )
+        );
       allow update: if isAuthenticated() &&
         isValidId(eventId) && (
         isAdmin() ||
@@ -310,10 +334,32 @@ service cloud.firestore {
             request.time.toMillis() >= resource.data.startTimeMs - 5000
           ) &&
           existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.liveRoomId))
+        ) ||
+        (
+          isValidTournamentEvent(request.resource.data) &&
+          eventId.matches('^auto-mini-[0-9]+$') &&
+          resource.data.status == 'live' &&
+          resource.data.liveRoomId is string &&
+          request.resource.data.status == 'completed' &&
+          request.resource.data.liveRoomId == null &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'liveRoomId', 'updatedAt']) &&
+          (
+            !exists(/databases/$(database)/documents/rooms/$(resource.data.liveRoomId)) ||
+            get(/databases/$(database)/documents/rooms/$(resource.data.liveRoomId)).data.status == 'finished' ||
+            (
+              'startTimeMs' in resource.data &&
+              resource.data.startTimeMs is number &&
+              request.time.toMillis() >= resource.data.startTimeMs + 7200000
+            )
+          )
         )
       );
       allow delete: if isAuthenticated() && isValidId(eventId) && (
         isAdmin() ||
+        (
+          eventId.matches('^auto-mini-[0-9]+$') &&
+          resource.data.status == 'completed'
+        ) ||
         (
           eventId != 'ipl-mini-auction-2026' &&
           'auctionType' in resource.data &&

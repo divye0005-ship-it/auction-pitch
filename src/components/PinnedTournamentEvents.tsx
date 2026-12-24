@@ -18,17 +18,23 @@ import {
 import { EventTicketSlot, IplTeamCode, TournamentEventDoc, UserProfile } from '../types';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, IPL_TEAM_MAP, MINI_AUCTION_CONFIG, isAdminEmail } from '../data/iplTeams';
 import {
+  buildAutoMiniEventDoc,
   eventService,
   formatEventStartLabel,
+  getAutoMiniSlotInfo,
   getEventStartTimeMs,
   getEventWaveMetrics,
   getTeamAvailability,
   getUserTicketInEvent,
+  isAutoMiniEventId,
   isMiniAuctionExpired,
 } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 import MiniAuctionCheckoutModal from './MiniAuctionCheckoutModal';
 import { sanitizeUserError } from '../lib/errorMessages';
+import { safeGetItem, safeJsonParse, safeRemoveItem, safeSetItem } from '../lib/safeRuntime';
+
+const AUTO_MINI_MY_SLOT_KEY = 'auctionpitch_auto_mini_my_slot_v1';
 
 interface PinnedTournamentEventsProps {
   user: UserProfile | null;
@@ -81,6 +87,93 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     code: IplTeamCode;
     slotNumber: 1 | 2;
   } | null>(null);
+
+  // 24/7 Automatic Mini Auction (Every 30 Mins — zero Firestore reads when idle!)
+  const [autoMiniDoc, setAutoMiniDoc] = useState<TournamentEventDoc | null>(null);
+  const [myAutoMiniHint, setMyAutoMiniHint] = useState<{
+    eventId: string;
+    teamCode: IplTeamCode;
+    slotNumber: 1 | 2;
+    uid: string;
+  } | null>(() => {
+    const raw = safeJsonParse<any>(safeGetItem(AUTO_MINI_MY_SLOT_KEY), null);
+    if (raw && typeof raw.eventId === 'string' && raw.teamCode && raw.uid) return raw;
+    return null;
+  });
+
+  const autoSlotInfo = getAutoMiniSlotInfo(nowTick);
+  const activeAutoMiniEvent: TournamentEventDoc =
+    autoMiniDoc && autoMiniDoc.eventId === autoSlotInfo.targetEventId
+      ? autoMiniDoc
+      : buildAutoMiniEventDoc(autoSlotInfo.targetSlotStartMs);
+  const myAutoMiniTicketInActiveSlot =
+    getUserTicketInEvent(activeAutoMiniEvent, user?.uid) ||
+    (myAutoMiniHint &&
+    user?.uid &&
+    myAutoMiniHint.uid === user.uid &&
+    myAutoMiniHint.eventId === autoSlotInfo.targetEventId
+      ? {
+          bookingId: '',
+          teamCode: myAutoMiniHint.teamCode,
+          slotNumber: myAutoMiniHint.slotNumber,
+          userId: user.uid,
+          userName: user.displayName || 'Player',
+          userEmail: '',
+          status: 'approved' as const,
+          claimedAt: Date.now(),
+        }
+      : null);
+
+  // Keep autoMiniDoc aligned & clear stale local hint when slot rolls forward
+  useEffect(() => {
+    if (myAutoMiniHint && myAutoMiniHint.eventId !== autoSlotInfo.targetEventId) {
+      // Only clear if the slot is older than the current target (ignore completed/expired slot)
+      const myIdx = parseInt(myAutoMiniHint.eventId.replace('auto-mini-', ''), 10);
+      const targetIdx = parseInt(autoSlotInfo.targetEventId.replace('auto-mini-', ''), 10);
+      if (Number.isFinite(myIdx) && Number.isFinite(targetIdx) && myIdx < targetIdx) {
+        setMyAutoMiniHint(null);
+        safeRemoveItem(AUTO_MINI_MY_SLOT_KEY);
+      }
+    }
+  }, [autoSlotInfo.targetEventId, myAutoMiniHint]);
+
+  // If the user has a booked team for this auto-mini slot, auto-start & enter right when the clock hits :00 or :30!
+  useEffect(() => {
+    if (!user?.uid || !myAutoMiniTicketInActiveSlot) return;
+    if (autoStartedIdsRef.current.has(autoSlotInfo.targetEventId)) return;
+    if (activeAutoMiniEvent.status === 'completed') return;
+    if (nowTick < autoSlotInfo.targetSlotStartMs) return;
+
+    autoStartedIdsRef.current.add(autoSlotInfo.targetEventId);
+    setAutoStartingEventId(autoSlotInfo.targetEventId);
+
+    eventService
+      .autoStartScheduledEventIfDue(autoSlotInfo.targetEventId, user)
+      .then((res) => {
+        if (!res) {
+          autoStartedIdsRef.current.delete(autoSlotInfo.targetEventId);
+          return;
+        }
+        setAutoMiniDoc(res.event);
+        setActiveModalEventId(null);
+        onNotify?.(`IPL Mini Auction (${autoSlotInfo.labelTime}) is LIVE! Entering now...`);
+        onEnterLiveTournament(res.room.roomId, res.event.eventId);
+      })
+      .catch(() => {
+        autoStartedIdsRef.current.delete(autoSlotInfo.targetEventId);
+      })
+      .finally(() => {
+        setAutoStartingEventId((cur) => (cur === autoSlotInfo.targetEventId ? null : cur));
+      });
+  }, [
+    nowTick,
+    user?.uid,
+    myAutoMiniTicketInActiveSlot?.teamCode,
+    autoSlotInfo.targetEventId,
+    autoSlotInfo.targetSlotStartMs,
+    autoSlotInfo.labelTime,
+    activeAutoMiniEvent.status,
+  ]);
 
   const loadEvents = async (
     force = false,
@@ -201,9 +294,21 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         'FREE_ENTRY',
         ev.eventId
       );
-      setPinnedEvents((prev) =>
-        prev.map((item) => (item.eventId === updatedEvent.eventId ? updatedEvent : item))
-      );
+      if (isAutoMiniEventId(updatedEvent.eventId)) {
+        setAutoMiniDoc(updatedEvent);
+        const hint = {
+          eventId: updatedEvent.eventId,
+          teamCode: ticket.teamCode,
+          slotNumber: ticket.slotNumber,
+          uid: user.uid,
+        };
+        setMyAutoMiniHint(hint);
+        safeSetItem(AUTO_MINI_MY_SLOT_KEY, JSON.stringify(hint));
+      } else {
+        setPinnedEvents((prev) =>
+          prev.map((item) => (item.eventId === updatedEvent.eventId ? updatedEvent : item))
+        );
+      }
 
       // If auction is already live, jump straight into the live room
       if (updatedEvent.status === 'live' && updatedEvent.liveRoomId) {
@@ -213,24 +318,28 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         return;
       }
 
-      // If scheduled start time has already arrived, auto-start immediately and enter
+      // If scheduled start time has already arrived (e.g. exact 11:00 AM slot!), auto-start immediately and enter
       const startMs = getEventStartTimeMs(updatedEvent);
       if (startMs > 0 && Date.now() >= startMs) {
         const started = await eventService.autoStartScheduledEventIfDue(updatedEvent.eventId, user);
         if (started) {
           autoStartedIdsRef.current.add(updatedEvent.eventId);
-          setPinnedEvents((prev) =>
-            prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
-          );
+          if (isAutoMiniEventId(started.event.eventId)) {
+            setAutoMiniDoc(started.event);
+          } else {
+            setPinnedEvents((prev) =>
+              prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
+            );
+          }
           setActiveModalEventId(null);
-          onNotify?.(`${ticket.teamCode} Free Pass auto-confirmed! Auction is LIVE — entering now...`);
+          onNotify?.(`${ticket.teamCode} confirmed! Live auction started — entering now...`);
           onEnterLiveTournament(started.room.roomId, started.event.eventId);
           return;
         }
       }
 
       onNotify?.(
-        `${ticket.teamCode} Free Pass (Seat #${ticket.slotNumber}) auto-confirmed! Starts automatically on ${formatEventStartLabel(
+        `${ticket.teamCode} Free Team (Seat #${ticket.slotNumber}) locked! Starts automatically at ${formatEventStartLabel(
           updatedEvent.startTimeIso
         )}.`
       );
@@ -248,7 +357,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
   const pad = (n: number) => String(n).padStart(2, '0');
 
   const modalEvent = activeModalEventId
-    ? pinnedEvents.find((e) => e.eventId === activeModalEventId) || pinnedEvents[0] || null
+    ? isAutoMiniEventId(activeModalEventId)
+      ? autoMiniDoc && autoMiniDoc.eventId === activeModalEventId
+        ? autoMiniDoc
+        : activeAutoMiniEvent
+      : pinnedEvents.find((e) => e.eventId === activeModalEventId) || pinnedEvents[0] || null
     : null;
   const modalWaveMetrics = modalEvent ? getEventWaveMetrics(modalEvent) : null;
   const modalActiveTicket = getUserTicketInEvent(modalEvent, user?.uid);
@@ -283,12 +396,16 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     // Always fetch this single event fresh (1 doc read) so live status & liveRoomId are never stale from cache
     eventService.getFreshEvent(eventId).then((fresh) => {
       if (!fresh) return;
+      if (isAutoMiniEventId(fresh.eventId)) {
+        setAutoMiniDoc(fresh);
+        return;
+      }
       setPinnedEvents((prev) => {
         const exists = prev.some((e) => e.eventId === fresh.eventId);
         return exists ? prev.map((e) => (e.eventId === fresh.eventId ? fresh : e)) : [fresh, ...prev];
       });
     });
-    if (user?.uid) {
+    if (user?.uid && !isAutoMiniEventId(eventId)) {
       eventService.getUserBookings(user.uid, false).then((myHistory) => {
         setUserBookings(myHistory);
       });
@@ -304,9 +421,13 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     setAutoStartingEventId(ev.eventId);
     try {
       const fresh = (await eventService.getFreshEvent(ev.eventId)) || ev;
-      setPinnedEvents((prev) =>
-        prev.map((item) => (item.eventId === fresh.eventId ? fresh : item))
-      );
+      if (isAutoMiniEventId(fresh.eventId)) {
+        setAutoMiniDoc(fresh);
+      } else {
+        setPinnedEvents((prev) =>
+          prev.map((item) => (item.eventId === fresh.eventId ? fresh : item))
+        );
+      }
 
       if (fresh.status === 'live' && fresh.liveRoomId) {
         setActiveModalEventId(null);
@@ -319,9 +440,13 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         const started = await eventService.autoStartScheduledEventIfDue(fresh.eventId, user);
         if (started) {
           autoStartedIdsRef.current.add(fresh.eventId);
-          setPinnedEvents((prev) =>
-            prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
-          );
+          if (isAutoMiniEventId(started.event.eventId)) {
+            setAutoMiniDoc(started.event);
+          } else {
+            setPinnedEvents((prev) =>
+              prev.map((item) => (item.eventId === started.event.eventId ? started.event : item))
+            );
+          }
           setActiveModalEventId(null);
           onEnterLiveTournament(started.room.roomId, started.event.eventId);
           return;
@@ -343,8 +468,170 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
 
   return (
     <>
-      {/* Pinned Official Auctions — Featured ₹9 IPL Mega Auction Spotlight + Compact Daily Mini Strips */}
+      {/* Pinned Official Auctions — 24/7 Every-30-Min Auto Mini Auction + Featured ₹9 Mega Spotlight */}
       <div aria-label="Pinned Official Auction Rooms" className="space-y-2.5">
+        {/* 24/7 AUTOMATIC MINI IPL AUCTION BANNER (1:30–1:59 -> 1:30 slot, 2:00 -> 2:00 slot) */}
+        {(() => {
+          const isCurrentCompleted =
+            autoMiniDoc?.eventId === autoSlotInfo.currentEventId && autoMiniDoc.status === 'completed';
+          const effectiveEventId = isCurrentCompleted ? autoSlotInfo.nextEventId : autoSlotInfo.currentEventId;
+          const effectiveSlotStartMs = isCurrentCompleted
+            ? autoSlotInfo.nextSlotStartMs
+            : autoSlotInfo.currentSlotStartMs;
+          const effectiveLabelTime = isCurrentCompleted ? autoSlotInfo.nextLabelTime : autoSlotInfo.labelTime;
+          const effectiveDoc: TournamentEventDoc =
+            autoMiniDoc && autoMiniDoc.eventId === effectiveEventId
+              ? autoMiniDoc
+              : buildAutoMiniEventDoc(effectiveSlotStartMs);
+          const nextMins = Math.floor(autoSlotInfo.msUntilNextSlot / 60000);
+          const nextSecs = Math.floor((autoSlotInfo.msUntilNextSlot % 60000) / 1000);
+          const autoIsLive = !isCurrentCompleted;
+          const autoWave = getEventWaveMetrics(effectiveDoc);
+          const hasLoadedAutoSeats = Boolean(autoMiniDoc && autoMiniDoc.eventId === effectiveEventId);
+          const myTicketForCard =
+            getUserTicketInEvent(effectiveDoc, user?.uid) ||
+            (myAutoMiniHint &&
+            user?.uid &&
+            myAutoMiniHint.uid === user.uid &&
+            myAutoMiniHint.eventId === effectiveEventId
+              ? myAutoMiniHint
+              : null);
+          return (
+            <div
+              onClick={() => handleOpenTeamPicker(effectiveEventId)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  handleOpenTeamPicker(effectiveEventId);
+                }
+              }}
+              className="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-br from-emerald-500/20 via-[#0a1618] to-cyan-500/15 border-2 border-emerald-400/60 hover:border-emerald-300 shadow-[0_10px_32px_rgba(16,185,129,0.14)] transition-all cursor-pointer group text-left space-y-3"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-bold">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-300 uppercase tracking-wider">
+                      <span className={`w-2 h-2 rounded-full ${autoIsLive ? 'bg-rose-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                      24/7 Auto Mini Auction
+                    </span>
+                    <span aria-hidden="true" className="text-emerald-500/50">·</span>
+                    <span className="text-cyan-300 uppercase tracking-wide">Every 30 Mins</span>
+                    <span aria-hidden="true" className="text-emerald-500/50">·</span>
+                    <span className="text-emerald-400 font-black uppercase">Free</span>
+                  </div>
+
+                  <h3 className="text-xl sm:text-2xl font-black uppercase tracking-tight font-display text-white group-hover:text-emerald-100 transition-colors">
+                    {autoIsLive
+                      ? `Live Now · ${effectiveLabelTime} Mini Auction`
+                      : `Next Slot · ${effectiveLabelTime} Mini Auction`}
+                  </h3>
+
+                  <p className="text-xs text-slate-300 font-semibold">
+                    {autoIsLive ? (
+                      <>
+                        Active until <strong className="text-white">{autoSlotInfo.nextLabelTime}</strong> — pick any free team to jump straight into the <strong className="text-white">{effectiveLabelTime}</strong> live auction. Auto-closes once all players finish.
+                      </>
+                    ) : (
+                      <>
+                        <strong className="text-white">{autoSlotInfo.labelTime}</strong> slot finished early! Pick your free team for <strong className="text-white">{effectiveLabelTime}</strong>.
+                      </>
+                    )}
+                  </p>
+                </div>
+
+                {/* Next Slot Countdown Block */}
+                <div className="flex flex-col items-end gap-1 shrink-0 tabular-nums self-start">
+                  <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">
+                    Next {autoSlotInfo.nextLabelTime} in
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {[
+                      { v: pad(nextMins), l: 'MIN' },
+                      { v: pad(nextSecs), l: 'SEC' },
+                    ].map((unit) => (
+                      <div
+                        key={unit.l}
+                        className="px-3 py-1.5 rounded-xl bg-black/55 border border-emerald-400/35 text-center min-w-[52px]"
+                      >
+                        <div className="text-sm sm:text-base font-black font-mono text-emerald-300 leading-none">
+                          {unit.v}
+                        </div>
+                        <div className="text-[9px] font-bold text-slate-400 mt-0.5">{unit.l}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2.5 border-t border-emerald-400/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300">
+                  <div className="flex items-center gap-1">
+                    {IPL_TEAMS.slice(0, 6).map((team) => (
+                      <TeamLogo key={team.code} code={team.code} size={18} />
+                    ))}
+                    <span className="text-[10px] font-bold text-slate-400 ml-0.5">+4</span>
+                  </div>
+                  <span className="text-slate-600">·</span>
+                  <span className="tabular-nums font-semibold">₹125 Cr Purse · 18–25 Squad</span>
+                  {hasLoadedAutoSeats && (
+                    <>
+                      <span className="text-slate-600">·</span>
+                      <span className="text-cyan-300 font-bold tabular-nums">
+                        {autoWave.wave === 1
+                          ? `${autoWave.wave1BookedCount}/10 Teams`
+                          : `${autoWave.totalBookedCount}/20 Seats`}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {myTicketForCard ? (
+                    <>
+                      <span className="text-xs font-bold text-emerald-300 inline-flex items-center gap-1">
+                        <CheckCircle2 className="w-4 h-4" />
+                        {myTicketForCard.teamCode} #{myTicketForCard.slotNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (autoIsLive && effectiveDoc.liveRoomId) {
+                            onEnterLiveTournament(effectiveDoc.liveRoomId, effectiveDoc.eventId);
+                          } else if (autoIsLive) {
+                            void handleCheckAndEnterLive(effectiveDoc);
+                          } else {
+                            handleOpenTeamPicker(effectiveEventId);
+                          }
+                        }}
+                        className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 hover:brightness-105 transition-all cursor-pointer whitespace-nowrap"
+                      >
+                        <span>{autoStartingEventId === effectiveEventId ? 'Entering...' : autoIsLive ? `Enter ${effectiveLabelTime} Live` : `Locked for ${effectiveLabelTime}`}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenTeamPicker(effectiveEventId);
+                      }}
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 text-black font-black text-xs uppercase tracking-wider inline-flex items-center justify-center gap-1.5 hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shadow-lg shadow-emerald-500/20"
+                    >
+                      <Gift className="w-3.5 h-3.5" />
+                      <span>{autoIsLive ? `Join ${effectiveLabelTime} Live` : `Pick Team for ${effectiveLabelTime}`}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {displayedPinnedEvents.map((ev) => {
           const countdown = getCountdownParts(ev.startTimeIso);
           const waveMetrics = getEventWaveMetrics(ev);
@@ -708,7 +995,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           </span>
           <span className="hidden sm:inline text-slate-600">|</span>
           <span>
-            <strong className="text-emerald-400">Mini Auction:</strong> Free · Organised by Admin every day
+            <strong className="text-emerald-400">Mini Auction:</strong> Free · Auto-starts every 30 mins (24/7)
           </span>
         </div>
       </div>

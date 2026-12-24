@@ -8,6 +8,7 @@ import { buildPlayerBotPlan, BotBidPlanEntry } from '../lib/botBiddingAi';
 import { IPL_TEAM_MAP } from '../data/iplTeams';
 import { getPlayerFallbackAvatar } from '../services/playerData';
 import { isRoomPlayerOnline } from '../services/presenceService';
+import { eventService, isAutoMiniEventId } from '../services/eventService';
 import TeamLogo from './TeamLogo';
 import { Zap, Plus, Timer as TimerIcon, Wallet, Users, SkipForward, Trophy, TrendingUp, Volume2, VolumeX, Globe, Gift, Shield, ChevronDown, ChevronUp } from 'lucide-react';
 
@@ -288,6 +289,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         const availablePlayers = allPlayers.filter(p => !room.auctionedPlayerIds.includes(p.playerId));
         if (availablePlayers.length === 0) {
           dbService.updateRoom(room.roomId, { status: 'finished' });
+          if (room.isTournament && isAutoMiniEventId(room.eventId)) {
+            void eventService.markAutoMiniCompleted(room.eventId!, room.roomId);
+          }
           return;
         }
         const nextPlayer = availablePlayers[Math.floor(Math.random() * availablePlayers.length)];
@@ -317,7 +321,27 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     }
   }, [room.currentPlayerId, playerMap, currentPlayer, speak]);
 
-  // Crisp timer logic with zero delay upon completion
+  // Reset hammer state immediately if a last-second bid extends timerEnd into the future
+  useEffect(() => {
+    if (
+      room.timerEnd &&
+      room.timerEnd > Date.now() + 250 &&
+      room.status === 'active' &&
+      room.currentPlayerId &&
+      (isEndingRef.current || soldStatus)
+    ) {
+      isEndingRef.current = false;
+      setIsEnding(false);
+      setSoldStatus(null);
+      if (fallbackCompleteTimeoutRef.current) {
+        clearTimeout(fallbackCompleteTimeoutRef.current);
+        fallbackCompleteTimeoutRef.current = null;
+      }
+    }
+  }, [room.timerEnd, room.status, room.currentPlayerId, soldStatus]);
+
+  // Crisp timer logic with 1.2s gavel grace buffer so last-second mobile/4G bids always land fairly
+  const HOST_GAVEL_GRACE_MS = 1200;
   useEffect(() => {
     if (room.timerEnd && room.status === 'active' && room.currentPlayerId) {
       const updateTimer = () => {
@@ -325,8 +349,8 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         const diff = Math.max(0, Math.ceil((room.timerEnd! - now) / 1000));
         setTimeLeft((prev) => (prev === diff ? prev : diff));
 
-        // Instantly trigger auction end when timer hits 0
-        if (now >= room.timerEnd! || diff === 0) {
+        // Wait 1.2s past 0 ("Going once...") before committing gavel so in-flight last-second bids succeed!
+        if (now >= room.timerEnd! + HOST_GAVEL_GRACE_MS) {
           if (!isEndingRef.current) {
             handleAuctionEnd();
           }
@@ -334,13 +358,17 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
       };
 
       updateTimer();
-      const interval = setInterval(updateTimer, 200);
+      const interval = setInterval(updateTimer, 150);
       return () => clearInterval(interval);
     }
   }, [room.timerEnd, room.hostId, user.uid, room.status, room.currentPlayerId, currentPlayer, currentBidderId, currentBid]);
 
   const handleAuctionEnd = async () => {
     if (isEndingRef.current || !currentPlayer || !room.currentPlayerId) return;
+    // Double-check timerEnd wasn't just extended by a last-second bid
+    if (roomTimerEndRef.current && Date.now() < roomTimerEndRef.current + HOST_GAVEL_GRACE_MS - 100) {
+      return;
+    }
     isEndingRef.current = true;
     setIsEnding(true);
 
@@ -356,34 +384,9 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     const buyer = endingBidderId ? room.players[endingBidderId] : null;
     const buyerName = buyerTeam?.name || buyer?.displayName || (endingBidderId ? "Winner" : null);
 
-    // Instant visual & speech hammer down announcement
-    if (endingBidderId && buyerName) {
-      setSoldStatus({
-        isSold: true,
-        isUnsold: false,
-        winnerName: buyerName,
-        amount: endingBidAmount
-      });
-      speak(`${currentPlayer.name} sold to ${buyerName} for ${endingBidAmount >= 100 ? (endingBidAmount/100).toFixed(2) + ' Crore' : endingBidAmount + ' Lakhs'}!`);
-
-      // Record personal Best Buy & Most Expensive Buy achievements + batched winnings when this user wins the player
-      if (endingBidderId === myEntityId && !isSpectatorHost) {
-        dbService.recordUserBuyAchievement(user.uid, currentPlayer, endingBidAmount);
-        if (room.hostId !== user.uid) {
-          dbService.updateUserWinnings(user.uid, endingPlayerScore);
-        }
-      }
-    } else {
-      setSoldStatus({
-        isSold: false,
-        isUnsold: true
-      });
-      speak(`${currentPlayer.name} remained unsold!`);
-    }
-
     const runComplete = async () => {
       try {
-        await dbService.completeAuction(
+        const res = await dbService.completeAuction(
           room.roomId,
           endingPlayerId,
           endingPlayerScore,
@@ -391,20 +394,65 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
           endingBidAmount,
           Boolean(buyer?.isBot)
         );
+        // If a last-second bid extended the timer on the server before we committed, abort hammer & keep bidding!
+        if (!res.finalized && res.extendedTimerEnd && res.extendedTimerEnd > Date.now()) {
+          isEndingRef.current = false;
+          setIsEnding(false);
+          setSoldStatus(null);
+          return;
+        }
+        if (res.finalized) {
+          const authWinnerId = res.bidderId;
+          const authWinnerAmt = res.bidAmount;
+          const authTeam = isTournament && authWinnerId ? IPL_TEAM_MAP[authWinnerId as IplTeamCode] : null;
+          const authBuyer = authWinnerId ? room.players[authWinnerId] : null;
+          const authName = authTeam?.name || authBuyer?.displayName || (authWinnerId ? 'Winner' : null);
+          if (res.sold && authWinnerId && authName) {
+            setSoldStatus({
+              isSold: true,
+              isUnsold: false,
+              winnerName: authName,
+              amount: authWinnerAmt,
+            });
+            speak(`${currentPlayer.name} sold to ${authName} for ${authWinnerAmt >= 100 ? (authWinnerAmt / 100).toFixed(2) + ' Crore' : authWinnerAmt + ' Lakhs'}!`);
+            if (authWinnerId === myEntityId && !isSpectatorHost) {
+              dbService.recordUserBuyAchievement(user.uid, currentPlayer, authWinnerAmt);
+              if (room.hostId !== user.uid) {
+                dbService.updateUserWinnings(user.uid, endingPlayerScore);
+              }
+            }
+          } else {
+            setSoldStatus({ isSold: false, isUnsold: true });
+            speak(`${currentPlayer.name} remained unsold!`);
+          }
+        }
       } catch (error) {
         console.error("Failed to complete auction:", error);
+        isEndingRef.current = false;
+        setIsEnding(false);
       }
     };
 
     const isLocalEngine = room.roomId.startsWith('solo_') || room.roomId.startsWith('local_');
     const isHost = room.hostId === user.uid;
 
-    // QUOTA FIX: Only the room host writes completeAuction immediately!
-    // Prevents N simultaneous writes & N*N snapshot broadcasts in multiplayer rooms.
+    // Show instant hammer anticipation while atomic transaction confirms authoritative winner
+    if (endingBidderId && buyerName) {
+      setSoldStatus({
+        isSold: true,
+        isUnsold: false,
+        winnerName: buyerName,
+        amount: endingBidAmount,
+      });
+    } else {
+      setSoldStatus({ isSold: false, isUnsold: true });
+    }
+
+    // Only the room host writes completeAuction immediately!
+    // Non-host failover waits 5.5s (atomic transaction guarantees zero double-debit even if both run!)
     if (isLocalEngine || isHost) {
       await runComplete();
     } else {
-      // Non-host failover: only fire after 2.5s if host disconnected and player lot is still stuck
       if (fallbackCompleteTimeoutRef.current) {
         clearTimeout(fallbackCompleteTimeoutRef.current);
       }
@@ -412,7 +460,7 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
         if (currentPlayerIdRef.current === endingPlayerId) {
           runComplete();
         }
-      }, 2500);
+      }, 5500);
     }
   };
 
@@ -426,12 +474,18 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     minSquadSize > 0 && mySquadIds.length + 1 < minSquadSize
       ? (minSquadSize - (mySquadIds.length + 1)) * 50
       : 0;
-  const canAffordNextBid = myPurse - nextBidPreview >= minReserveRequired && myPurse >= nextBidPreview;
+  const safeMyPurse = Math.max(0, myPurse);
+  const canAffordNextBid = safeMyPurse - nextBidPreview >= minReserveRequired && safeMyPurse >= nextBidPreview;
+  const isInLastSecondGrace =
+    Boolean(room.timerEnd) &&
+    !isEnding &&
+    !soldStatus &&
+    Date.now() <= (room.timerEnd || 0) + 1050;
 
   const isBidButtonDisabled =
     isSpectatorHost ||
     currentBidderId === myEntityId ||
-    timeLeft <= 0 ||
+    (!isInLastSecondGrace && timeLeft <= 0) ||
     isEnding ||
     Boolean(soldStatus) ||
     squadFull ||
@@ -442,83 +496,114 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     if (isSpectatorHost) return 'Host Observer Mode';
     if (soldStatus?.isSold) return 'Player Sold!';
     if (soldStatus?.isUnsold) return 'Unsold';
-    if (timeLeft <= 0 || isEnding) return 'Hammer Down...';
+    if (isEnding) return 'Hammer Down...';
     if (currentBidderId === myEntityId) return isTournament ? `${myTeamCode} Leading` : 'Leading Bid';
     if (squadFull) return `Squad Full (${maxSquadSize}/${maxSquadSize})`;
     if (overseasLimitReached) return `Overseas Full (${maxOverseas}/${maxOverseas})`;
-    if (myPurse < nextBidPreview) return 'Insufficient Purse';
+    if (safeMyPurse < nextBidPreview) return 'Insufficient Purse';
     if (!canAffordNextBid) return `Reserve for Min ${minSquadSize}`;
+    if (timeLeft <= 0 && isInLastSecondGrace) return `Bid ₹${nextBidPreview}L (Final Call!)`;
     return `Bid ₹${nextBidPreview}L`;
   })();
 
   const handleBid = async () => {
+    const nowClick = Date.now();
+    const stillInGrace = !room.timerEnd || nowClick <= room.timerEnd + 1100;
     if (
       isSpectatorHost ||
       !currentPlayer || 
       currentBidderId === myEntityId || 
       isBiddingRef.current || 
-      timeLeft <= 0 || 
+      !stillInGrace ||
       isEndingRef.current || 
       isEnding || 
-      Boolean(soldStatus) ||
-      (room.timerEnd && Date.now() >= room.timerEnd)
+      Boolean(soldStatus)
     ) {
       return;
     }
     isBiddingRef.current = true;
-    setTimeout(() => { isBiddingRef.current = false; }, 400);
     
-    if (squadFull) {
-      showBidNotice(`Maximum squad size (${maxSquadSize}) reached!`);
-      return;
-    }
-
-    if (overseasLimitReached) {
-      showBidNotice(`Overseas player limit (${maxOverseas}/${maxOverseas}) reached!`);
-      return;
-    }
-
-    const nextBid = getNextBidAmount(currentBid, currentPlayer.basePrice);
-
-    if (myPurse < nextBid) {
-      showBidNotice("Not enough purse remaining for this bid!");
-      return;
-    }
-
-    if (myPurse - nextBid < minReserveRequired) {
-      showBidNotice(`Keep ₹${(minReserveRequired / 100).toFixed(2)} Cr reserved to reach Min ${minSquadSize} players!`);
-      return;
-    }
-
-    setBidPulse(true);
-    setTimeout(() => setBidPulse(false), 300);
-
-    // Optimistic UI Update with smooth overtime rule
-    const originalRoom = { ...room };
-    const now = Date.now();
-    const remaining = (room.timerEnd || 0) - now;
-    const optimisticTimerEnd = (remaining > 0 && remaining < 3500) ? now + 4000 : room.timerEnd;
-    setRoom({
-      ...room,
-      currentBidAmount: nextBid,
-      currentBidderId: myEntityId,
-      timerEnd: optimisticTimerEnd
-    });
-
     try {
-      await dbService.bidOnPlayer(room.roomId, myEntityId, nextBid, room.revealTimer, currentPlayer.basePrice);
-    } catch (error: any) {
-      // Revert optimistic update on error
-      setRoom(originalRoom);
-      
-      const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes('Auction already ended') || msg.includes('No player being auctioned')) {
-        // Bid arrived right after gavel fell
-      } else if (msg.includes('Insufficient funds')) {
-        showBidNotice("Not enough purse remaining for this bid!");
-      } else {
-        console.error("Bid failed:", error);
+      if (squadFull) {
+        showBidNotice(`Maximum squad size (${maxSquadSize}) reached!`);
+        return;
       }
+
+      if (overseasLimitReached) {
+        showBidNotice(`Overseas player limit (${maxOverseas}/${maxOverseas}) reached!`);
+        return;
+      }
+
+      const nextBid = getNextBidAmount(currentBid, currentPlayer.basePrice);
+
+      if (safeMyPurse < nextBid) {
+        showBidNotice("Not enough purse remaining for this bid!");
+        return;
+      }
+
+      if (safeMyPurse - nextBid < minReserveRequired) {
+        showBidNotice(`Keep ₹${(minReserveRequired / 100).toFixed(2)} Cr reserved to reach Min ${minSquadSize} players!`);
+        return;
+      }
+
+      setBidPulse(true);
+      setTimeout(() => setBidPulse(false), 300);
+
+      // Optimistic UI Update with smooth +5s overtime rule for last-second bids
+      const originalRoom = { ...room };
+      const now = Date.now();
+      const remaining = (room.timerEnd || 0) - now;
+      const optimisticTimerEnd = remaining < 4500 ? now + 5000 : room.timerEnd;
+      setRoom({
+        ...room,
+        currentBidAmount: nextBid,
+        currentBidderId: myEntityId,
+        timerEnd: optimisticTimerEnd,
+      });
+
+      try {
+        const res = await dbService.bidOnPlayer(
+          room.roomId,
+          myEntityId,
+          nextBid,
+          room.revealTimer,
+          currentPlayer.basePrice,
+          0,
+          currentPlayer.playerId,
+          {
+            isBot: false,
+            maxSquadSize,
+            minSquadSize,
+            isOverseas: isCurrentPlayerOverseas,
+            maxOverseas,
+            currentOverseasCount: myOverseasCount,
+          }
+        );
+        if (remaining < 4500 && res?.timerEnd) {
+          showBidNotice('Last-second bid placed! Timer extended +5s');
+        }
+      } catch (error: any) {
+        // Revert optimistic update on error
+        setRoom(originalRoom);
+
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes('Auction already ended') || msg.includes('No player being auctioned')) {
+          showBidNotice('Hammer just fell! Lot already closed.');
+        } else if (msg.includes('Bid too low')) {
+          showBidNotice('Someone just outbid you! Tap again for next bid.');
+        } else if (msg.includes('Already highest bidder')) {
+          // Safe no-op
+        } else if (msg.includes('Insufficient funds')) {
+          showBidNotice("Not enough purse remaining for this bid!");
+        } else if (msg.includes('Maximum squad size') || msg.includes('Overseas player limit')) {
+          showBidNotice(msg);
+        } else {
+          showBidNotice('Could not place bid — check connection & retry.');
+          console.error("Bid failed:", error);
+        }
+      }
+    } finally {
+      isBiddingRef.current = false;
     }
   };
 
@@ -693,13 +778,22 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
               currentBidderIdRef.current !== entityId &&
               currentPlayerIdRef.current === currentPlayer.playerId &&
               !isEndingRef.current &&
-              timeLeftRef.current > 0 &&
-              (!freshTimerEnd || Date.now() < freshTimerEnd)
+              timeLeftRef.current > 1 &&
+              (!freshTimerEnd || Date.now() < freshTimerEnd - 1100)
             ) {
               botBidsCountRef.current[entityId] = (botBidsCountRef.current[entityId] || 0) + 1;
               totalBotBidsThisLotRef.current += 1;
               dbService
-                .bidOnPlayer(room.roomId, entityId, nextBid, room.revealTimer, currentPlayer.basePrice)
+                .bidOnPlayer(
+                  room.roomId,
+                  entityId,
+                  nextBid,
+                  room.revealTimer,
+                  currentPlayer.basePrice,
+                  0,
+                  currentPlayer.playerId,
+                  { isBot: true, maxSquadSize, minSquadSize }
+                )
                 .catch(() => {});
             }
           }, delay);
@@ -1078,7 +1172,12 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
             </div>
             <div className="flex flex-col items-center gap-0.5 px-1">
               <span className="text-[8px] font-black text-slate-500 uppercase tracking-widest">Inc</span>
-              <span className="text-lg md:text-2xl font-black font-display text-purple-400 tabular-nums">₹{currentBid < 200 ? '10' : '25'}L</span>
+              <span className="text-lg md:text-2xl font-black font-display text-purple-400 tabular-nums">
+                ₹{(() => {
+                  const refPrice = currentBid > 0 ? currentBid : Math.max(50, currentPlayer?.basePrice || 50);
+                  return getNextBidAmount(refPrice, currentPlayer?.basePrice || 50) - refPrice;
+                })()}L
+              </span>
             </div>
           </div>
 

@@ -1011,70 +1011,209 @@ export const dbService = {
     }
   },
 
-  async bidOnPlayer(roomId: string, userId: string, amount: number, revealTimer: number, basePrice: number, retryCount = 0): Promise<void> {
+  async bidOnPlayer(
+    roomId: string,
+    userId: string,
+    amount: number,
+    revealTimer: number,
+    basePrice: number,
+    retryCount = 0,
+    expectedPlayerId?: string,
+    options?: {
+      isBot?: boolean;
+      maxSquadSize?: number;
+      minSquadSize?: number;
+      isOverseas?: boolean;
+      maxOverseas?: number;
+      currentOverseasCount?: number;
+    }
+  ): Promise<{ timerEnd: number; amount: number }> {
+    const LAST_SECOND_GRACE_MS = 1200; // Allow human taps during final second / 4G latency before gavel commits
+    const OVERTIME_TRIGGER_MS = 4500;
+    const OVERTIME_EXTENSION_MS = 5000;
+    const BOT_CUTOFF_MS = 1100; // Bots never snipe inside the final second of a human lot
+    const isBot = Boolean(options?.isBot);
+    const cleanAmount = Math.round(Number(amount) || 0);
+
+    if (cleanAmount <= 0) {
+      throw new Error('Bid too low');
+    }
+
     if (isLocalRoom(roomId)) {
       const r = getLocalRoom(roomId);
       if (!r) throw new Error('Room not found');
       if (r.status !== 'active' || !r.currentPlayerId) throw new Error('No player being auctioned');
+      if (expectedPlayerId && r.currentPlayerId !== expectedPlayerId) {
+        throw new Error('No player being auctioned');
+      }
+      if (r.currentBidderId === userId) {
+        throw new Error('Already highest bidder');
+      }
+
       const now = Date.now();
-      if (r.timerEnd && now >= r.timerEnd) {
+      const remaining = (r.timerEnd || now + 10000) - now;
+      if (isBot && remaining <= BOT_CUTOFF_MS) {
         throw new Error('Auction already ended');
       }
-      const userPurse = r.purses[userId] || 0;
-      if (amount > userPurse) throw new Error('Insufficient funds');
-
-      r.currentBidAmount = amount;
-      r.currentBidderId = userId;
-      r.lastActivityAt = now;
-      // Overtime rule: only extend timer by 4s if auction is active and less than 3.5s remain
-      const remaining = (r.timerEnd || 0) - now;
-      if (remaining > 0 && remaining < 3500) {
-        r.timerEnd = now + 4000;
+      if (!isBot && r.timerEnd && remaining < -LAST_SECOND_GRACE_MS) {
+        throw new Error('Auction already ended');
       }
+
+      const currentBidAmt = r.currentBidAmount || 0;
+      if (cleanAmount <= currentBidAmt) {
+        throw new Error('Bid too low');
+      }
+
+      const defaultPurse = r.purseLimit || 10000;
+      const userPurse = Math.max(0, r.purses?.[userId] ?? defaultPurse);
+      const userSquad = r.squads?.[userId] || [];
+      const maxSquad = options?.maxSquadSize ?? r.maxSquadSize ?? 25;
+      const minSquad = options?.minSquadSize ?? r.minSquadSize ?? 0;
+
+      if (userSquad.length >= maxSquad) {
+        throw new Error(`Maximum squad size (${maxSquad}) reached!`);
+      }
+      if (
+        options?.isOverseas &&
+        options?.maxOverseas &&
+        options.maxOverseas > 0 &&
+        (options.currentOverseasCount || 0) >= options.maxOverseas
+      ) {
+        throw new Error(`Overseas player limit (${options.maxOverseas}) reached!`);
+      }
+      const hardReserve =
+        minSquad > 0 && userSquad.length + 1 < minSquad
+          ? (minSquad - (userSquad.length + 1)) * 50
+          : 0;
+      if (cleanAmount > userPurse || userPurse - cleanAmount < hardReserve) {
+        throw new Error('Insufficient funds');
+      }
+
+      const nextTimerEnd =
+        remaining < OVERTIME_TRIGGER_MS ? now + OVERTIME_EXTENSION_MS : (r.timerEnd || now + revealTimer * 1000);
+      r.currentBidAmount = cleanAmount;
+      r.currentBidderId = userId;
+      r.timerEnd = nextTimerEnd;
+      r.lastActivityAt = now;
 
       saveLocalRoom(roomId, r);
       notifyLocalRoom(roomId);
-      return;
+      return { timerEnd: nextTimerEnd, amount: cleanAmount };
     }
 
     try {
       const roomRef = doc(db, 'rooms', roomId);
-      const cached = roomDocCache.get(roomId)?.data;
-      const now = Date.now();
-
-      // Check timer expiration from cached room snapshot
-      if (cached?.timerEnd && now >= cached.timerEnd) {
-        throw new Error('Auction already ended');
-      }
-
-      const remaining = (cached?.timerEnd || 0) - now;
-      const newTimerEnd = (remaining > 0 && remaining < 3500) ? now + 4000 : (cached?.timerEnd || now + 10000);
-
-      if (cached) {
-        cached.lastActivityAt = now;
-      }
-
-      // Direct write (0 document reads incurred!) — also refresh caller's online timestamp for free
       const authUid = auth.currentUser?.uid;
-      const bidPatch: Record<string, any> = {
-        currentBidAmount: amount,
-        currentBidderId: userId,
-        timerEnd: newTimerEnd,
-        lastActivityAt: serverTimestamp()
-      };
-      if (authUid && cached?.players?.[authUid]) {
-        bidPatch[`players.${authUid}.lastSeen`] = now;
-        bidPatch[`players.${authUid}.isOffline`] = false;
+
+      const txResult = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists()) {
+          throw new Error('Room not found');
+        }
+        const data = snap.data() as Room;
+        if (data.status !== 'active' || !data.currentPlayerId) {
+          throw new Error('No player being auctioned');
+        }
+        if (expectedPlayerId && data.currentPlayerId !== expectedPlayerId) {
+          throw new Error('No player being auctioned');
+        }
+        if (data.auctionedPlayerIds?.includes(data.currentPlayerId)) {
+          throw new Error('Auction already ended');
+        }
+        if (data.currentBidderId === userId) {
+          throw new Error('Already highest bidder');
+        }
+
+        const now = Date.now();
+        const serverTimerEnd = typeof data.timerEnd === 'number' ? data.timerEnd : now + revealTimer * 1000;
+        const remaining = serverTimerEnd - now;
+
+        if (isBot && remaining <= BOT_CUTOFF_MS) {
+          throw new Error('Auction already ended');
+        }
+        if (!isBot && remaining < -LAST_SECOND_GRACE_MS) {
+          throw new Error('Auction already ended');
+        }
+
+        const currentBidAmt = Number(data.currentBidAmount) || 0;
+        const minRequiredBid = getNextBidAmount(currentBidAmt, basePrice);
+        if (cleanAmount <= currentBidAmt || cleanAmount < minRequiredBid) {
+          throw new Error('Bid too low');
+        }
+
+        const defaultPurse = data.purseLimit || 10000;
+        const rawPurse = data.purses?.[userId];
+        const authoritativePurse = Math.max(0, typeof rawPurse === 'number' ? rawPurse : defaultPurse);
+        const authoritativeSquad = Array.isArray(data.squads?.[userId]) ? data.squads[userId] : [];
+        const maxSquad = options?.maxSquadSize ?? data.maxSquadSize ?? 25;
+        const minSquad = options?.minSquadSize ?? data.minSquadSize ?? 0;
+
+        if (authoritativeSquad.length >= maxSquad) {
+          throw new Error(`Maximum squad size (${maxSquad}) reached!`);
+        }
+        if (
+          options?.isOverseas &&
+          options?.maxOverseas &&
+          options.maxOverseas > 0 &&
+          (options.currentOverseasCount || 0) >= options.maxOverseas
+        ) {
+          throw new Error(`Overseas player limit (${options.maxOverseas}) reached!`);
+        }
+        const hardReserve =
+          minSquad > 0 && authoritativeSquad.length + 1 < minSquad
+            ? (minSquad - (authoritativeSquad.length + 1)) * 50
+            : 0;
+        if (cleanAmount > authoritativePurse || authoritativePurse - cleanAmount < hardReserve) {
+          throw new Error('Insufficient funds');
+        }
+
+        const nextTimerEnd =
+          remaining < OVERTIME_TRIGGER_MS ? now + OVERTIME_EXTENSION_MS : serverTimerEnd;
+
+        const bidPatch: Record<string, any> = {
+          currentBidAmount: cleanAmount,
+          currentBidderId: userId,
+          timerEnd: nextTimerEnd,
+          lastActivityAt: serverTimestamp(),
+        };
+        if (authUid && data.players?.[authUid]) {
+          bidPatch[`players.${authUid}.lastSeen`] = now;
+          bidPatch[`players.${authUid}.isOffline`] = false;
+        }
+
+        tx.update(roomRef, bidPatch);
+        return { timerEnd: nextTimerEnd, amount: cleanAmount, now };
+      });
+
+      const cached = roomDocCache.get(roomId)?.data;
+      if (cached) {
+        cached.currentBidAmount = txResult.amount;
+        cached.currentBidderId = userId;
+        cached.timerEnd = txResult.timerEnd;
+        cached.lastActivityAt = txResult.now;
       }
-      await updateDoc(roomRef, bidPatch);
+
+      return { timerEnd: txResult.timerEnd, amount: txResult.amount };
     } catch (error: any) {
       const msg = (error instanceof Error ? error.message : String(error)) || '';
-      const businessLogicErrors = ['Bid too low', 'Insufficient funds', 'Auction already ended', 'Room not found', 'No player being auctioned'];
-      
-      if (businessLogicErrors.includes(error.message)) {
+      const businessLogicErrors = [
+        'Bid too low',
+        'Insufficient funds',
+        'Auction already ended',
+        'Room not found',
+        'No player being auctioned',
+        'Already highest bidder',
+      ];
+
+      if (
+        businessLogicErrors.includes(msg) ||
+        msg.startsWith('Maximum squad size') ||
+        msg.startsWith('Overseas player limit')
+      ) {
         throw error;
       }
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}/bid`);
+      throw error;
     }
   },
 
@@ -1237,93 +1376,184 @@ export const dbService = {
     }
   },
 
-  async completeAuction(roomId: string, playerId: string, score: number, winnerId?: string | null, bidAmount?: number, isBot?: boolean): Promise<void> {
+  async completeAuction(
+    roomId: string,
+    playerId: string,
+    score: number,
+    winnerId?: string | null,
+    bidAmount?: number,
+    isBot?: boolean
+  ): Promise<{ finalized: boolean; sold: boolean; bidderId: string | null; bidAmount: number; extendedTimerEnd?: number }> {
     if (isLocalRoom(roomId)) {
       const r = getLocalRoom(roomId);
-      if (r && r.status === 'active' && r.currentPlayerId === playerId) {
-        const bidderId = winnerId !== undefined ? winnerId : r.currentBidderId;
-        const finalBidAmount = bidAmount !== undefined ? bidAmount : (r.currentBidAmount || 0);
-        
-        if (!r.auctionedPlayerIds.includes(playerId)) {
-          r.auctionedPlayerIds.push(playerId);
+      if (
+        r &&
+        r.status === 'active' &&
+        r.currentPlayerId === playerId &&
+        !r.auctionedPlayerIds.includes(playerId)
+      ) {
+        // Respect last-second timer extensions
+        if (r.timerEnd && Date.now() < r.timerEnd - 150) {
+          return { finalized: false, sold: false, bidderId: null, bidAmount: 0, extendedTimerEnd: r.timerEnd };
         }
+
+        const bidderId = r.currentBidderId || winnerId || null;
+        const finalBidAmount = Math.max(0, Number(r.currentBidAmount ?? bidAmount ?? 0));
+
+        r.auctionedPlayerIds.push(playerId);
         r.currentPlayerId = null;
         r.currentBidAmount = 0;
         r.currentBidderId = null;
         r.skipVotes = [];
         r.lastActivityAt = Date.now();
 
-        if (bidderId) {
+        let sold = false;
+        if (bidderId && finalBidAmount > 0) {
           if (!r.squads[bidderId]) r.squads[bidderId] = [];
-          r.squads[bidderId].push(playerId);
           const defaultPurse = r.purseLimit || 10000;
-          r.purses[bidderId] = (r.purses[bidderId] ?? defaultPurse) - finalBidAmount;
+          const currentPurse = Math.max(0, r.purses[bidderId] ?? defaultPurse);
+          const maxSquad = r.maxSquadSize || 25;
+          if (!r.squads[bidderId].includes(playerId) && r.squads[bidderId].length < maxSquad && currentPurse >= finalBidAmount) {
+            r.squads[bidderId].push(playerId);
+            r.purses[bidderId] = Math.max(0, currentPurse - finalBidAmount);
+            sold = true;
 
-          if (r.isTournament) {
-            const coOwners = Object.values(r.players || {}).filter(
-              (p: any) => !p.isBot && p.teamCode === bidderId
-            );
-            coOwners.forEach((owner: any) => {
-              this.updateUserWinnings(owner.uid, score).catch(() => {});
-            });
-          } else {
-            const isHuman = r.players[bidderId] && !r.players[bidderId].isBot;
-            if (isHuman) {
-              this.updateUserWinnings(bidderId, score).catch(() => {});
+            if (r.isTournament) {
+              const coOwners = Object.values(r.players || {}).filter(
+                (p: any) => !p.isBot && p.teamCode === bidderId
+              );
+              coOwners.forEach((owner: any) => {
+                this.updateUserWinnings(owner.uid, score).catch(() => {});
+              });
+            } else {
+              const isHuman = r.players[bidderId] && !r.players[bidderId].isBot;
+              if (isHuman) {
+                this.updateUserWinnings(bidderId, score).catch(() => {});
+              }
             }
           }
         }
         saveLocalRoom(roomId, r);
         notifyLocalRoom(roomId);
+        return { finalized: true, sold, bidderId: sold ? bidderId : null, bidAmount: sold ? finalBidAmount : 0 };
       }
-      return;
+      return { finalized: false, sold: false, bidderId: null, bidAmount: 0 };
     }
 
     try {
       const roomRef = doc(db, 'rooms', roomId);
+
+      // Atomic transaction guarantees each lot can ONLY ever be sold & deducted ONCE (zero negative purses!)
+      const txResult = await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists()) {
+          return { finalized: false, sold: false, bidderId: null as string | null, bidAmount: 0, isTournament: false, players: {} as Room['players'] };
+        }
+        const data = snap.data() as Room;
+
+        // If already finished, moved to next player, or already auctioned: abort as safe no-op!
+        if (
+          data.status !== 'active' ||
+          data.currentPlayerId !== playerId ||
+          (Array.isArray(data.auctionedPlayerIds) && data.auctionedPlayerIds.includes(playerId))
+        ) {
+          return { finalized: false, sold: false, bidderId: null as string | null, bidAmount: 0, isTournament: Boolean(data.isTournament), players: data.players || {} };
+        }
+
+        // If a last-second bid JUST extended timerEnd into the future, abort so bidding continues!
+        if (typeof data.timerEnd === 'number' && Date.now() < data.timerEnd - 250) {
+          return {
+            finalized: false,
+            sold: false,
+            bidderId: null as string | null,
+            bidAmount: 0,
+            extendedTimerEnd: data.timerEnd,
+            isTournament: Boolean(data.isTournament),
+            players: data.players || {},
+          };
+        }
+
+        // Always read authoritative winning bid & bidder from Firestore (never stale client args)
+        const authBidderId = data.currentBidderId || null;
+        const authBidAmount = Math.max(0, Number(data.currentBidAmount) || 0);
+
+        const updates: Record<string, any> = {
+          auctionedPlayerIds: arrayUnion(playerId),
+          currentPlayerId: null,
+          currentBidAmount: 0,
+          currentBidderId: null,
+          skipVotes: [],
+          lastActivityAt: serverTimestamp(),
+        };
+
+        let sold = false;
+        if (authBidderId && authBidAmount > 0) {
+          const defaultPurse = data.purseLimit || 10000;
+          const rawPurse = data.purses?.[authBidderId];
+          const currentPurse = typeof rawPurse === 'number' ? rawPurse : defaultPurse;
+          const currentSquad = Array.isArray(data.squads?.[authBidderId]) ? data.squads[authBidderId] : [];
+          const maxSquad = data.maxSquadSize || 25;
+
+          if (
+            !currentSquad.includes(playerId) &&
+            currentSquad.length < maxSquad &&
+            currentPurse >= authBidAmount
+          ) {
+            updates[`squads.${authBidderId}`] = arrayUnion(playerId);
+            // Set exact computed non-negative purse instead of increment() so negative purse is impossible
+            updates[`purses.${authBidderId}`] = Math.max(0, currentPurse - authBidAmount);
+            sold = true;
+          } else if (currentPurse < 0) {
+            // Self-heal any corrupted legacy negative purse without deducting further
+            updates[`purses.${authBidderId}`] = 0;
+          }
+        }
+
+        tx.update(roomRef, updates);
+        return {
+          finalized: true,
+          sold,
+          bidderId: sold ? authBidderId : null,
+          bidAmount: sold ? authBidAmount : 0,
+          isTournament: Boolean(data.isTournament),
+          players: data.players || {},
+        };
+      });
+
       const cached = roomDocCache.get(roomId)?.data;
-      const bidderId = winnerId !== undefined ? winnerId : cached?.currentBidderId;
-      const finalBidAmount = bidAmount !== undefined ? bidAmount : (cached?.currentBidAmount || 0);
-      const isWinnerBot = isBot !== undefined ? isBot : Boolean(bidderId && cached?.players[bidderId]?.isBot);
-
-      const updates: any = {
-        auctionedPlayerIds: arrayUnion(playerId),
-        currentPlayerId: null,
-        currentBidAmount: 0,
-        currentBidderId: null,
-        skipVotes: [],
-        lastActivityAt: serverTimestamp()
-      };
-
-      if (bidderId && finalBidAmount > 0) {
-        updates[`squads.${bidderId}`] = arrayUnion(playerId);
-        updates[`purses.${bidderId}`] = increment(-finalBidAmount);
-      }
-
-      if (cached) {
+      if (cached && txResult.finalized) {
         cached.lastActivityAt = Date.now();
       }
 
-      // Direct write (0 document reads incurred!)
-      await updateDoc(roomRef, updates);
-
-      // Batch winnings locally for the active user instead of writing to users/{uid} on every single player sold!
-      if (bidderId && !isWinnerBot) {
-        if (cached?.isTournament) {
-          const coOwners = Object.values(cached.players || {}).filter(
-            (p: any) => !p.isBot && p.teamCode === bidderId
-          );
-          coOwners.forEach((owner: any) => {
-            if (owner.uid === auth.currentUser?.uid) {
-              this.updateUserWinnings(owner.uid, score).catch(() => {});
-            }
-          });
-        } else if (bidderId === auth.currentUser?.uid) {
-          this.updateUserWinnings(bidderId, score).catch(() => {});
+      // Batch winnings locally for the active winning human user
+      if (txResult.finalized && txResult.sold && txResult.bidderId) {
+        const isWinnerBot = Boolean(isBot || txResult.players[txResult.bidderId]?.isBot);
+        if (!isWinnerBot) {
+          if (txResult.isTournament) {
+            const coOwners = Object.values(txResult.players).filter(
+              (p: any) => !p.isBot && p.teamCode === txResult.bidderId
+            );
+            coOwners.forEach((owner: any) => {
+              if (owner.uid === auth.currentUser?.uid) {
+                this.updateUserWinnings(owner.uid, score).catch(() => {});
+              }
+            });
+          } else if (txResult.bidderId === auth.currentUser?.uid) {
+            this.updateUserWinnings(txResult.bidderId, score).catch(() => {});
+          }
         }
       }
+
+      return {
+        finalized: txResult.finalized,
+        sold: txResult.sold,
+        bidderId: txResult.bidderId,
+        bidAmount: txResult.bidAmount,
+        extendedTimerEnd: txResult.extendedTimerEnd,
+      };
     } catch (error: any) {
       handleFirestoreError(error, OperationType.UPDATE, `rooms/${roomId}/complete`);
+      return { finalized: false, sold: false, bidderId: null, bidAmount: 0 };
     }
   },
 

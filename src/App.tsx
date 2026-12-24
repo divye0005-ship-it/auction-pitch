@@ -19,7 +19,7 @@ import { LEGAL_PAGES } from './seo/legalPagesData';
 import { usePageMetadata } from './seo/usePageMetadata';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { AUCTION_FORMAT_RULES, IPL_TEAMS, isAdminEmail } from './data/iplTeams';
-import { eventService, getEventStartTimeMs, getUserTicketInEvent, isMiniAuctionExpired } from './services/eventService';
+import { eventService, getEventStartTimeMs, getUserTicketInEvent, isAutoMiniEventId, isMiniAuctionExpired } from './services/eventService';
 import { clearPresence, startPresenceHeartbeat, startRoomPresenceHeartbeat } from './services/presenceService';
 import {
   isChunkLoadError,
@@ -180,6 +180,9 @@ export default function App() {
       if (user?.uid) {
         dbService.flushPendingUserWrites(user.uid).catch(() => {});
       }
+      if (room.isTournament && isAutoMiniEventId(room.eventId)) {
+        void eventService.markAutoMiniCompleted(room.eventId!, room.roomId);
+      }
       if (!room.isTournament) {
         setMiniPromoContext('post_game');
         setShowMiniPromo(true);
@@ -189,7 +192,7 @@ export default function App() {
         players_count: Object.keys(room.players || {}).length,
       });
     }
-  }, [room?.status, room?.roomId, room?.isTournament, lastFinishedRoomId, user?.uid]);
+  }, [room?.status, room?.roomId, room?.isTournament, room?.eventId, lastFinishedRoomId, user?.uid]);
 
   // Show IPL Mini Auction promotional popup once per browser session on landing
   useEffect(() => {
@@ -2337,18 +2340,26 @@ export default function App() {
                 allPlayers={IPL_PLAYERS} 
                 onHome={() => {
                   const finishedId = room.roomId;
+                  const finishedEventId = room.eventId;
+                  const wasAutoMini = Boolean(room.isTournament && isAutoMiniEventId(finishedEventId));
                   safeRemoveItem('activeRoomId');
                   if (finishedId.startsWith('solo_') || finishedId.startsWith('local_')) {
                     dbService.deleteRoom(finishedId).catch(() => {});
+                  } else if (wasAutoMini) {
+                    void eventService.abandonFinishedAutoMiniRoom(finishedEventId, finishedId);
                   }
                   setRoom(null);
                 }}
                 onShowSupport={() => setShowSupportModal(true)}
                 onOpenMiniAuction={() => {
                   const finishedId = room.roomId;
+                  const finishedEventId = room.eventId;
+                  const wasAutoMini = Boolean(room.isTournament && isAutoMiniEventId(finishedEventId));
                   safeRemoveItem('activeRoomId');
                   if (finishedId.startsWith('solo_') || finishedId.startsWith('local_')) {
                     dbService.deleteRoom(finishedId).catch(() => {});
+                  } else if (wasAutoMini) {
+                    void eventService.abandonFinishedAutoMiniRoom(finishedEventId, finishedId);
                   }
                   setRoom(null);
                   setCurrentView('play');
