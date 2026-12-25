@@ -123,8 +123,8 @@ export const IPL_TEAM_MAP: Record<IplTeamCode, IplTeamMeta> = IPL_TEAMS.reduce(
 );
 
 export const AUCTION_FORMAT_RULES = {
-  miniShort: 'Mini Auction: FREE · Auto-starts every 30 mins (24/7)',
-  miniFull: 'Mini Auction is 100% FREE, runs 24/7 every 30 minutes automatically, and closes when all players finish.',
+  miniShort: 'Mini Auction: FREE · Auto-starts every 1 hour (24/7)',
+  miniFull: 'Mini Auction is 100% FREE, runs 24/7 every 1 hour automatically, and closes when all players finish.',
   megaShort: 'Mega Auction: ₹9 Ticket · Win Smartwatch, Gaming Console, Cricket Bat & more!',
   megaFull:
     'Mega Auction entry ticket is ₹9 — grab a chance to win exciting prizes like Smartwatch, Gaming Console, Cricket Bat & more!',
@@ -133,8 +133,9 @@ export const AUCTION_FORMAT_RULES = {
 } as const;
 
 export const AUTO_MINI_AUCTION_CONFIG = {
-  intervalMs: 30 * 60 * 1000, // Every 30 minutes, 24/7 (:00 and :30)
-  joinGraceMs: 30 * 60 * 1000, // Entire 30-min block maps to current slot (e.g. 1:30–1:59 -> 1:30, 2:00 -> 2:00)
+  intervalMs: 60 * 60 * 1000, // Every 1 hour, 24/7 (1:00, 2:00, 3:00 ... IST)
+  joinGraceMs: 60 * 60 * 1000, // Entire 1-hour block maps to current slot (e.g. 1:00–1:59 -> 1:00 PM, 2:00 -> 2:00 PM)
+  istOffsetMs: 330 * 60 * 1000, // UTC+05:30 so slots align strictly on IST clock hours
   idPrefix: 'auto-mini-',
   titlePrefix: 'IPL Mini Auction',
   prizeLabel: 'Champion Trophy',

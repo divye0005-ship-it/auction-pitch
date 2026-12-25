@@ -124,13 +124,12 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         }
       : null);
 
-  // Keep autoMiniDoc aligned & clear stale local hint when slot rolls forward
+  // Keep autoMiniDoc aligned & clear stale local hint when slot rolls forward (or from old 30-min IDs)
   useEffect(() => {
     if (myAutoMiniHint && myAutoMiniHint.eventId !== autoSlotInfo.targetEventId) {
-      // Only clear if the slot is older than the current target (ignore completed/expired slot)
       const myIdx = parseInt(myAutoMiniHint.eventId.replace('auto-mini-', ''), 10);
       const targetIdx = parseInt(autoSlotInfo.targetEventId.replace('auto-mini-', ''), 10);
-      if (Number.isFinite(myIdx) && Number.isFinite(targetIdx) && myIdx < targetIdx) {
+      if (Number.isFinite(myIdx) && Number.isFinite(targetIdx) && (myIdx < targetIdx || myIdx > targetIdx + 1)) {
         setMyAutoMiniHint(null);
         safeRemoveItem(AUTO_MINI_MY_SLOT_KEY);
       }
@@ -514,7 +513,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
                       24/7 Auto Mini Auction
                     </span>
                     <span aria-hidden="true" className="text-emerald-500/50">·</span>
-                    <span className="text-cyan-300 uppercase tracking-wide">Every 30 Mins</span>
+                    <span className="text-cyan-300 uppercase tracking-wide">Every 1 Hour</span>
                     <span aria-hidden="true" className="text-emerald-500/50">·</span>
                     <span className="text-emerald-400 font-black uppercase">Free</span>
                   </div>
@@ -992,7 +991,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           </span>
           <span className="hidden sm:inline text-slate-600">|</span>
           <span>
-            <strong className="text-emerald-400">Mini Auction:</strong> Free · Auto-starts every 30 mins (24/7)
+            <strong className="text-emerald-400">Mini Auction:</strong> Free · Auto-starts every 1 hour (24/7)
           </span>
         </div>
       </div>

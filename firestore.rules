@@ -301,9 +301,9 @@ service cloud.firestore {
             request.resource.data.liveRoomId == null &&
             'startTimeMs' in request.resource.data &&
             request.resource.data.startTimeMs is number &&
-            request.resource.data.startTimeMs % 1800000 == 0 &&
-            request.resource.data.startTimeMs >= request.time.toMillis() - 1800000 &&
-            request.resource.data.startTimeMs <= request.time.toMillis() + 3600000
+            (request.resource.data.startTimeMs + 19800000) % 3600000 == 0 &&
+            request.resource.data.startTimeMs >= request.time.toMillis() - 3600000 &&
+            request.resource.data.startTimeMs <= request.time.toMillis() + 7200000
           )
         );
       allow update: if isAuthenticated() &&

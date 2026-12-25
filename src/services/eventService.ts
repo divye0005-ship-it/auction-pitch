@@ -91,7 +91,7 @@ export function isMiniAuctionExpired(
 }
 
 // ============================================================================
-// 24/7 Automatic Mini IPL Auction (Every 30 Minutes — :00 and :30)
+// 24/7 Automatic Mini IPL Auction (Every 1 Hour — IST :00)
 // ============================================================================
 
 export function isAutoMiniEventId(eventId?: string | null): boolean {
@@ -99,7 +99,9 @@ export function isAutoMiniEventId(eventId?: string | null): boolean {
 }
 
 export function getAutoMiniSlotIndex(ms: number): number {
-  return Math.floor(ms / AUTO_MINI_AUCTION_CONFIG.intervalMs);
+  return Math.floor(
+    (ms + AUTO_MINI_AUCTION_CONFIG.istOffsetMs) / AUTO_MINI_AUCTION_CONFIG.intervalMs
+  );
 }
 
 export function getAutoMiniEventId(slotStartMs: number): string {
@@ -110,7 +112,7 @@ export function getAutoMiniSlotStartMsFromEventId(eventId: string): number | nul
   if (!isAutoMiniEventId(eventId)) return null;
   const idx = parseInt(eventId.slice(AUTO_MINI_AUCTION_CONFIG.idPrefix.length), 10);
   if (!Number.isFinite(idx) || idx <= 0) return null;
-  return idx * AUTO_MINI_AUCTION_CONFIG.intervalMs;
+  return idx * AUTO_MINI_AUCTION_CONFIG.intervalMs - AUTO_MINI_AUCTION_CONFIG.istOffsetMs;
 }
 
 export function formatSlotTimeOnly(ms: number): string {
@@ -120,6 +122,7 @@ export function formatSlotTimeOnly(ms: number): string {
     hour: 'numeric',
     minute: '2-digit',
     hour12: true,
+    timeZone: 'Asia/Kolkata',
   });
 }
 
@@ -138,14 +141,15 @@ export interface AutoMiniSlotInfo {
 }
 
 /**
- * Pure zero-read deterministic 30-minute slot calculator:
- * - Arrive at 1:30 -> joins 1:30 auction
- * - Arrive at 1:59 -> still joins 1:30 auction
- * - Arrive at 2:00 -> joins 2:00 auction
+ * Pure zero-read deterministic 1-hour slot calculator (IST clock hours):
+ * - Arrive at 1:00 PM -> joins 1:00 PM auction
+ * - Arrive at 1:59 PM -> still joins 1:00 PM auction
+ * - Arrive at 2:00 PM -> joins 2:00 PM auction
  */
 export function getAutoMiniSlotInfo(nowMs: number = Date.now()): AutoMiniSlotInfo {
   const interval = AUTO_MINI_AUCTION_CONFIG.intervalMs;
-  const currentSlotStartMs = Math.floor(nowMs / interval) * interval;
+  const offset = AUTO_MINI_AUCTION_CONFIG.istOffsetMs;
+  const currentSlotStartMs = Math.floor((nowMs + offset) / interval) * interval - offset;
   const nextSlotStartMs = currentSlotStartMs + interval;
   const targetSlotStartMs = currentSlotStartMs;
   const targetEventId = getAutoMiniEventId(targetSlotStartMs);
@@ -166,9 +170,9 @@ export function getAutoMiniSlotInfo(nowMs: number = Date.now()): AutoMiniSlotInf
 }
 
 export function buildAutoMiniEventDoc(slotStartMs: number): TournamentEventDoc {
-  const alignedStartMs =
-    Math.floor(slotStartMs / AUTO_MINI_AUCTION_CONFIG.intervalMs) *
-    AUTO_MINI_AUCTION_CONFIG.intervalMs;
+  const interval = AUTO_MINI_AUCTION_CONFIG.intervalMs;
+  const offset = AUTO_MINI_AUCTION_CONFIG.istOffsetMs;
+  const alignedStartMs = Math.floor((slotStartMs + offset) / interval) * interval - offset;
   const eventId = getAutoMiniEventId(alignedStartMs);
   const slotLabel = formatSlotTimeOnly(alignedStartMs);
   return {
