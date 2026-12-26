@@ -202,7 +202,24 @@ service cloud.firestore {
             request.resource.data.eventId is string &&
             isValidId(request.resource.data.eventId) &&
             exists(/databases/$(database)/documents/events/$(request.resource.data.eventId)) &&
-            get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'booking_open' &&
+            (
+              get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'booking_open' ||
+              (
+                request.resource.data.eventId.matches('^auto-mini-[0-9]+$') &&
+                get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.status == 'live' &&
+                (
+                  !('liveRoomId' in get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data) ||
+                  !(get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.liveRoomId is string) ||
+                  !exists(/databases/$(database)/documents/rooms/$(get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.liveRoomId)) ||
+                  get(/databases/$(database)/documents/rooms/$(get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.liveRoomId)).data.status == 'finished' ||
+                  (
+                    'startTimeMs' in get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data &&
+                    get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.startTimeMs is number &&
+                    request.time.toMillis() >= get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.startTimeMs + 3600000
+                  )
+                )
+              )
+            ) &&
             (
               !('startTimeMs' in get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data) ||
               request.time.toMillis() >= get(/databases/$(database)/documents/events/$(request.resource.data.eventId)).data.startTimeMs - 5000
@@ -302,7 +319,7 @@ service cloud.firestore {
             'startTimeMs' in request.resource.data &&
             request.resource.data.startTimeMs is number &&
             (request.resource.data.startTimeMs + 19800000) % 3600000 == 0 &&
-            request.resource.data.startTimeMs >= request.time.toMillis() - 3600000 &&
+            request.resource.data.startTimeMs >= request.time.toMillis() - 3900000 &&
             request.resource.data.startTimeMs <= request.time.toMillis() + 7200000
           )
         );
@@ -332,6 +349,28 @@ service cloud.firestore {
           (
             !('startTimeMs' in resource.data) ||
             request.time.toMillis() >= resource.data.startTimeMs - 5000
+          ) &&
+          existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.liveRoomId))
+        ) ||
+        (
+          isValidTournamentEvent(request.resource.data) &&
+          eventId.matches('^auto-mini-[0-9]+$') &&
+          resource.data.status == 'live' &&
+          request.resource.data.status == 'live' &&
+          request.resource.data.liveRoomId is string &&
+          request.resource.data.liveRoomId.size() >= 4 &&
+          request.resource.data.liveRoomId.size() <= 12 &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'liveRoomId', 'updatedAt']) &&
+          (
+            !('liveRoomId' in resource.data) ||
+            !(resource.data.liveRoomId is string) ||
+            !exists(/databases/$(database)/documents/rooms/$(resource.data.liveRoomId)) ||
+            get(/databases/$(database)/documents/rooms/$(resource.data.liveRoomId)).data.status == 'finished' ||
+            (
+              'startTimeMs' in resource.data &&
+              resource.data.startTimeMs is number &&
+              request.time.toMillis() >= resource.data.startTimeMs + 3600000
+            )
           ) &&
           existsAfter(/databases/$(database)/documents/rooms/$(request.resource.data.liveRoomId))
         ) ||

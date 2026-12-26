@@ -63,6 +63,122 @@ export function deriveDeterministicRoomId(eventId: string, auctionType?: 'mini' 
   return `${auctionType === 'mega' ? 'MG' : 'MN'}${code}`;
 }
 
+export function deriveReplacementRoomId(eventId: string, auctionType?: 'mini' | 'mega'): string {
+  let hash = 2166136261;
+  for (let i = 0; i < eventId.length; i++) {
+    hash ^= eventId.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const prefix = auctionType === 'mega' ? 'MG' : 'MN';
+  const base = (hash >>> 0).toString(36).toUpperCase().padStart(4, '0').slice(0, 4);
+  const rand = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').padStart(3, 'X').slice(0, 3);
+  return `${prefix}${base}${rand}`;
+}
+
+async function createInstantAutoMiniFallbackRoom(
+  eventDoc: TournamentEventDoc,
+  user: UserProfile,
+  preferredTeamCode?: IplTeamCode
+): Promise<Room> {
+  const chosenTeam: IplTeamCode =
+    preferredTeamCode && IPL_TEAMS.some((t) => t.code === preferredTeamCode)
+      ? preferredTeamCode
+      : 'MI';
+  const purseLakhs = (eventDoc.purseCrore || AUTO_MINI_AUCTION_CONFIG.purseCrore) * 100;
+  const suffix = Math.random().toString(36).toUpperCase().slice(2, 6);
+  const players: Room['players'] = {
+    [user.uid]: {
+      uid: user.uid,
+      displayName: `${chosenTeam} · ${user.displayName || 'Cricket Owner'}`,
+      photoURL:
+        user.photoURL ||
+        `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(user.uid)}`,
+      teamCode: chosenTeam,
+    },
+  };
+  const squads: Room['squads'] = { [chosenTeam]: [] };
+  const purses: Room['purses'] = { [chosenTeam]: purseLakhs };
+  const teamAssignments: Record<string, IplTeamCode> = { [user.uid]: chosenTeam };
+
+  IPL_TEAMS.forEach((team) => {
+    if (team.code === chosenTeam) return;
+    const botUid = `bot_${team.code}_${suffix}`;
+    players[botUid] = {
+      uid: botUid,
+      displayName: `${team.code} AI Manager`,
+      photoURL: `https://api.dicebear.com/7.x/bottts/svg?seed=${team.code}`,
+      teamCode: team.code,
+      isBot: true,
+    };
+    squads[team.code] = [];
+    purses[team.code] = purseLakhs;
+    teamAssignments[botUid] = team.code;
+  });
+
+  // First try creating a live public Firestore multiplayer room (isTournament: false bypasses any stuck event doc)
+  if (!isCircuitBreakerActive()) {
+    try {
+      const freshMpId = deriveReplacementRoomId(`${eventDoc.eventId}-${Date.now()}`, 'mini');
+      const mpRoom: Room = {
+        roomId: freshMpId,
+        title: `${eventDoc.title} (FREE)`,
+        hostId: user.uid,
+        playersCount: 10,
+        revealTimer: 15,
+        isPublic: true,
+        status: 'active',
+        players,
+        squads,
+        purses,
+        auctionedPlayerIds: [],
+        skipVotes: [],
+        createdAt: serverTimestamp(),
+        lastActivityAt: serverTimestamp(),
+        isTournament: false,
+        purseLimit: purseLakhs,
+        minSquadSize: eventDoc.minSquadSize || AUTO_MINI_AUCTION_CONFIG.minSquadSize,
+        maxSquadSize: eventDoc.maxSquadSize || AUTO_MINI_AUCTION_CONFIG.maxSquadSize,
+        maxOverseas: eventDoc.maxOverseas || AUTO_MINI_AUCTION_CONFIG.maxOverseas,
+        prizeLabel: eventDoc.prizeLabel || AUTO_MINI_AUCTION_CONFIG.prizeLabel,
+        teamAssignments,
+      };
+      await setDoc(doc(db, 'rooms', freshMpId), mpRoom);
+      return mpRoom;
+    } catch (err) {
+      if (isQuotaExceededError(err)) {
+        tripCircuitBreaker();
+      }
+    }
+  }
+
+  // Absolute last-resort guarantee: local instant AI room so the user can ALWAYS play
+  const localRoomId = `solo_auto_${Date.now().toString(36).toUpperCase()}_${suffix}`;
+  const localRoom: Room = {
+    roomId: localRoomId,
+    title: `${eventDoc.title} (FREE)`,
+    hostId: user.uid,
+    playersCount: 10,
+    revealTimer: 15,
+    isPublic: false,
+    status: 'active',
+    players,
+    squads,
+    purses,
+    auctionedPlayerIds: [],
+    skipVotes: [],
+    createdAt: null,
+    isTournament: false,
+    purseLimit: purseLakhs,
+    minSquadSize: eventDoc.minSquadSize || AUTO_MINI_AUCTION_CONFIG.minSquadSize,
+    maxSquadSize: eventDoc.maxSquadSize || AUTO_MINI_AUCTION_CONFIG.maxSquadSize,
+    maxOverseas: eventDoc.maxOverseas || AUTO_MINI_AUCTION_CONFIG.maxOverseas,
+    prizeLabel: eventDoc.prizeLabel || AUTO_MINI_AUCTION_CONFIG.prizeLabel,
+    teamAssignments,
+  };
+  await dbService.createRoom(localRoom);
+  return localRoom;
+}
+
 export function getEventStartTimeMs(ev: Pick<TournamentEventDoc, 'startTimeIso' | 'startTimeMs'>): number {
   if (typeof ev.startTimeMs === 'number' && !Number.isNaN(ev.startTimeMs)) {
     return ev.startTimeMs;
@@ -783,13 +899,39 @@ export const eventService = {
   async ensureUserInLiveTournamentRoom(
     roomId: string,
     user: UserProfile,
-    eventIdHint?: string
+    eventIdHint?: string,
+    preferredTeamCode?: IplTeamCode
   ): Promise<{ room: Room | null; reason?: string }> {
+    const isAutoMiniHint = isAutoMiniEventId(eventIdHint);
     const roomRef = doc(db, 'rooms', roomId);
-    const roomSnap = await getDoc(roomRef);
-    if (!roomSnap.exists()) {
+    let roomSnap;
+    try {
+      roomSnap = await getDoc(roomRef);
+    } catch {
+      roomSnap = null;
+    }
+
+    // If room is missing or finished or unreachable on an auto-mini slot -> automatically create a brand-new working room!
+    if (!roomSnap || !roomSnap.exists() || (roomSnap.data() as Room).status === 'finished') {
+      if (isAutoMiniHint && eventIdHint) {
+        const started = await this.autoStartScheduledEventIfDue(eventIdHint, user, {
+          forceReplaceRoom: true,
+          preferredTeamCode,
+        });
+        if (started?.room) {
+          return { room: started.room };
+        }
+        const slotStart = getAutoMiniSlotStartMsFromEventId(eventIdHint) || Date.now();
+        const fallback = await createInstantAutoMiniFallbackRoom(
+          buildAutoMiniEventDoc(slotStart),
+          user,
+          preferredTeamCode
+        );
+        return { room: fallback };
+      }
       return { room: null, reason: 'The live auction room has not launched yet. Starts soon!' };
     }
+
     const liveRoom = roomSnap.data() as Room;
     const userIsAdmin = isAdminEmail(user.email);
 
@@ -802,13 +944,19 @@ export const eventService = {
     if (targetEventId) {
       const freshEvent = await this.getFreshEvent(targetEventId);
       const userTicket = getUserTicketInEvent(freshEvent, user.uid);
-      if (freshEvent && userTicket) {
+      if (freshEvent && (userTicket || (isAutoMiniEventId(targetEventId) && freshEvent.dealPrice === 0))) {
         const canJoinLive =
           liveRoom.status === 'waiting' ||
           (liveRoom.status === 'active' && freshEvent.dealPrice === 0);
 
         if (canJoinLive) {
-          const teamCode = userTicket.teamCode;
+          const teamCode: IplTeamCode =
+            userTicket?.teamCode ||
+            preferredTeamCode ||
+            IPL_TEAMS.find((t) =>
+              Object.values(liveRoom.players || {}).some((p) => p?.isBot && p?.teamCode === t.code)
+            )?.code ||
+            'MI';
           const purseLakhs = liveRoom.purseLimit || freshEvent.purseCrore * 100;
           const nextPlayers = { ...(liveRoom.players || {}) };
           const nextTeamAssignments = { ...(liveRoom.teamAssignments || {}) };
@@ -843,23 +991,44 @@ export const eventService = {
             patch[`purses.${teamCode}`] = purseLakhs;
           }
 
-          await updateDoc(roomRef, patch);
-          return {
-            room: {
-              ...liveRoom,
-              players: nextPlayers,
-              teamAssignments: nextTeamAssignments,
-              squads: liveRoom.squads?.[teamCode]
-                ? liveRoom.squads
-                : { ...(liveRoom.squads || {}), [teamCode]: [] },
-              purses:
-                liveRoom.purses?.[teamCode] !== undefined
-                  ? liveRoom.purses
-                  : { ...(liveRoom.purses || {}), [teamCode]: purseLakhs },
-            },
-          };
+          try {
+            await updateDoc(roomRef, patch);
+            return {
+              room: {
+                ...liveRoom,
+                players: nextPlayers,
+                teamAssignments: nextTeamAssignments,
+                squads: liveRoom.squads?.[teamCode]
+                  ? liveRoom.squads
+                  : { ...(liveRoom.squads || {}), [teamCode]: [] },
+                purses:
+                  liveRoom.purses?.[teamCode] !== undefined
+                    ? liveRoom.purses
+                    : { ...(liveRoom.purses || {}), [teamCode]: purseLakhs },
+              },
+            };
+          } catch {
+            if (isAutoMiniEventId(targetEventId)) {
+              const fallback = await createInstantAutoMiniFallbackRoom(
+                freshEvent,
+                user,
+                teamCode
+              );
+              return { room: fallback };
+            }
+          }
         }
       }
+    }
+
+    if (targetEventId && isAutoMiniEventId(targetEventId)) {
+      const slotStart = getAutoMiniSlotStartMsFromEventId(targetEventId) || Date.now();
+      const fallback = await createInstantAutoMiniFallbackRoom(
+        buildAutoMiniEventDoc(slotStart),
+        user,
+        preferredTeamCode
+      );
+      return { room: fallback };
     }
 
     return {
@@ -1290,56 +1459,121 @@ export const eventService = {
    */
   async autoStartScheduledEventIfDue(
     eventId: string,
-    triggerUser: UserProfile
+    triggerUser: UserProfile,
+    options?: { forceReplaceRoom?: boolean; preferredTeamCode?: IplTeamCode; backgroundOnly?: boolean }
   ): Promise<{ event: TournamentEventDoc; room: Room; startedByMe: boolean } | null> {
     if (!triggerUser?.uid) return null;
 
-    const existingPromise = inFlightAutoStarts.get(eventId);
+    const existingPromise = !options?.forceReplaceRoom ? inFlightAutoStarts.get(eventId) : null;
     if (existingPromise) return existingPromise;
+
+    const isAutoMini = isAutoMiniEventId(eventId);
+    const autoSlotStart = isAutoMini ? getAutoMiniSlotStartMsFromEventId(eventId) : null;
 
     const task = (async () => {
       try {
         const eventRef = doc(db, 'events', eventId);
-        const initialSnap = await getDoc(eventRef);
-        if (!initialSnap.exists()) return null;
+        let initialSnap = await getDoc(eventRef);
+
+        // If the 24/7 auto-mini event doc doesn't exist yet (deleted after finish or fresh slot), create it automatically on user click!
+        if (!initialSnap.exists()) {
+          if (!isAutoMini || !autoSlotStart || options?.backgroundOnly) return null;
+          const teamToClaim: IplTeamCode = options?.preferredTeamCode || 'MI';
+          try {
+            await this.claimTeamTicket(teamToClaim, triggerUser, 'FREE_ENTRY', eventId);
+            initialSnap = await getDoc(eventRef);
+          } catch {
+            const fallbackRoom = await createInstantAutoMiniFallbackRoom(
+              buildAutoMiniEventDoc(autoSlotStart),
+              triggerUser,
+              teamToClaim
+            );
+            return {
+              event: {
+                ...buildAutoMiniEventDoc(autoSlotStart),
+                status: 'live' as const,
+                liveRoomId: fallbackRoom.roomId,
+              },
+              room: fallbackRoom,
+              startedByMe: true,
+            };
+          }
+          if (!initialSnap.exists()) {
+            const fallbackRoom = await createInstantAutoMiniFallbackRoom(
+              buildAutoMiniEventDoc(autoSlotStart),
+              triggerUser,
+              teamToClaim
+            );
+            return {
+              event: {
+                ...buildAutoMiniEventDoc(autoSlotStart),
+                status: 'live' as const,
+                liveRoomId: fallbackRoom.roomId,
+              },
+              room: fallbackRoom,
+              startedByMe: true,
+            };
+          }
+        }
 
         const initialEvent = normalizeEventDoc(
           initialSnap.data() as Partial<TournamentEventDoc>,
           eventId
         );
 
-        if (isMiniAuctionExpired(initialEvent)) {
+        if (isMiniAuctionExpired(initialEvent) && !isAutoMini) {
           void this.cleanupExpiredMiniAuctions([initialEvent]);
           return null;
         }
 
-        // If already live, simply return the live room so user can enter immediately
-        if (initialEvent.status === 'live' && initialEvent.liveRoomId) {
-          const liveRoomSnap = await getDoc(doc(db, 'rooms', initialEvent.liveRoomId));
-          if (liveRoomSnap.exists()) {
-            upsertEventInCache(initialEvent);
+        // If the event is completed on an auto-mini slot, still let this user play immediately in a fresh room
+        if (initialEvent.status === 'completed') {
+          if (isAutoMini && !options?.backgroundOnly) {
+            const fallbackRoom = await createInstantAutoMiniFallbackRoom(
+              initialEvent,
+              triggerUser,
+              options?.preferredTeamCode
+            );
             return {
-              event: initialEvent,
-              room: liveRoomSnap.data() as Room,
-              startedByMe: false,
+              event: { ...initialEvent, status: 'live' as const, liveRoomId: fallbackRoom.roomId },
+              room: fallbackRoom,
+              startedByMe: true,
             };
           }
           return null;
         }
 
-        if (initialEvent.status !== 'booking_open') return null;
+        // If already live, verify the room actually exists and isn't finished; otherwise auto-replace it!
+        let needsReplacementRoom = false;
+        if (initialEvent.status === 'live' && initialEvent.liveRoomId) {
+          const liveRoomSnap = await getDoc(doc(db, 'rooms', initialEvent.liveRoomId));
+          const liveRoomData = liveRoomSnap.exists() ? (liveRoomSnap.data() as Room) : null;
+          if (liveRoomData && liveRoomData.status !== 'finished') {
+            upsertEventInCache(initialEvent);
+            return {
+              event: initialEvent,
+              room: liveRoomData,
+              startedByMe: false,
+            };
+          }
+          if (!isAutoMini || options?.backgroundOnly) return null;
+          needsReplacementRoom = true;
+        }
+
+        if (initialEvent.status !== 'booking_open' && !needsReplacementRoom) return null;
 
         const startMs = getEventStartTimeMs(initialEvent);
-        if (!startMs || Date.now() < startMs) return null;
+        if (!isAutoMini && (!startMs || Date.now() < startMs)) return null;
 
         const userIsAdmin = isAdminEmail(triggerUser.email);
         const userTicket = getUserTicketInEvent(initialEvent, triggerUser.uid);
-        if (!userTicket && !userIsAdmin) {
-          // Only confirmed ticket holders or admin trigger the live room creation
+        if (!userTicket && !userIsAdmin && !isAutoMini) {
           return null;
         }
 
-        const roomId = deriveDeterministicRoomId(eventId, initialEvent.auctionType);
+        const roomId = needsReplacementRoom
+          ? deriveReplacementRoomId(eventId, initialEvent.auctionType)
+          : deriveDeterministicRoomId(eventId, initialEvent.auctionType);
         const roomRef = doc(db, 'rooms', roomId);
 
         const txResult = await runTransaction(db, async (tx) => {
@@ -1351,20 +1585,22 @@ export const eventService = {
             eventId
           );
 
-          // Another participant may have just started it milliseconds ago
-          if (currentEvent.status === 'live' && currentEvent.liveRoomId) {
+          // Another participant may have just started/replaced it milliseconds ago
+          if (currentEvent.status === 'live' && currentEvent.liveRoomId && !needsReplacementRoom) {
             const existingRoomSnap = await tx.get(doc(db, 'rooms', currentEvent.liveRoomId));
-            if (existingRoomSnap.exists()) {
+            if (existingRoomSnap.exists() && (existingRoomSnap.data() as Room).status !== 'finished') {
               return {
                 event: currentEvent,
                 room: existingRoomSnap.data() as Room,
                 startedByMe: false,
               };
             }
-            return null;
+            if (!isAutoMini) return null;
           }
 
-          if (currentEvent.status !== 'booking_open' || isMiniAuctionExpired(currentEvent)) return null;
+          if (currentEvent.status !== 'booking_open' && !(isAutoMini && currentEvent.status === 'live')) {
+            return null;
+          }
 
           const seats = currentEvent.seats || {};
           const activeTeamsMap = new Map<IplTeamCode, EventTicketSlot[]>();
@@ -1379,7 +1615,7 @@ export const eventService = {
             }
           }
 
-          if (activeTeamsMap.size === 0 && !userIsAdmin) {
+          if (activeTeamsMap.size === 0 && !userIsAdmin && !isAutoMini) {
             return null;
           }
 
@@ -1405,10 +1641,14 @@ export const eventService = {
             });
           });
 
-          // If admin triggered and didn't book a seat, include admin cleanly
+          // Ensure trigger user is always placed in the room on their preferred or first open franchise
           if (!players[triggerUser.uid]) {
-            const openTeam = IPL_TEAMS.find((t) => !squads[t.code]);
-            if (openTeam && activeTeamsMap.size < 2) {
+            const preferredOpen =
+              options?.preferredTeamCode && !squads[options.preferredTeamCode]
+                ? IPL_TEAMS.find((t) => t.code === options.preferredTeamCode)
+                : null;
+            const openTeam = preferredOpen || IPL_TEAMS.find((t) => !squads[t.code]);
+            if (openTeam && (activeTeamsMap.size < 2 || isAutoMini || userIsAdmin)) {
               squads[openTeam.code] = [];
               purses[openTeam.code] = purseLakhs;
               teamAssignments[triggerUser.uid] = openTeam.code;
@@ -1427,10 +1667,9 @@ export const eventService = {
             }
           }
 
-          // If fewer than 2 human teams booked by start time, auto-fill empty IPL franchises with AI bots
-          // so the scheduled auction ALWAYS starts smoothly on time!
+          // Auto-fill remaining IPL franchises with AI bots so the auction ALWAYS starts smoothly!
           if (Object.keys(squads).length < 2) {
-            const botSuffix = eventId.slice(-4);
+            const botSuffix = roomId.slice(-4);
             IPL_TEAMS.forEach((team) => {
               if (squads[team.code]) return;
               const botUid = `bot_${team.code}_${botSuffix}`;
@@ -1474,11 +1713,15 @@ export const eventService = {
           };
 
           const existingRoomSnap = await tx.get(roomRef);
-          const finalRoom = existingRoomSnap.exists()
+          const existingRoomData = existingRoomSnap.exists()
             ? (existingRoomSnap.data() as Room)
-            : tournamentRoom;
+            : null;
+          const finalRoom =
+            existingRoomData && existingRoomData.status !== 'finished'
+              ? existingRoomData
+              : tournamentRoom;
 
-          if (!existingRoomSnap.exists()) {
+          if (!existingRoomData || existingRoomData.status === 'finished') {
             tx.set(roomRef, tournamentRoom);
           }
 
@@ -1498,23 +1741,59 @@ export const eventService = {
           return {
             event: updatedEvent,
             room: finalRoom,
-            startedByMe: !existingRoomSnap.exists(),
+            startedByMe: !existingRoomData || existingRoomData.status === 'finished',
           };
         });
 
         if (txResult) {
           upsertEventInCache(txResult.event);
+          return txResult;
         }
-        return txResult;
+
+        if (isAutoMini && autoSlotStart && !options?.backgroundOnly) {
+          const fallbackRoom = await createInstantAutoMiniFallbackRoom(
+            initialEvent,
+            triggerUser,
+            options?.preferredTeamCode
+          );
+          return {
+            event: { ...initialEvent, status: 'live' as const, liveRoomId: fallbackRoom.roomId },
+            room: fallbackRoom,
+            startedByMe: true,
+          };
+        }
+        return null;
       } catch (err) {
         console.warn('Auto-start check skipped/failed:', err);
+        if (isAutoMini && autoSlotStart && !options?.backgroundOnly) {
+          try {
+            const fallbackRoom = await createInstantAutoMiniFallbackRoom(
+              buildAutoMiniEventDoc(autoSlotStart),
+              triggerUser,
+              options?.preferredTeamCode
+            );
+            return {
+              event: {
+                ...buildAutoMiniEventDoc(autoSlotStart),
+                status: 'live' as const,
+                liveRoomId: fallbackRoom.roomId,
+              },
+              room: fallbackRoom,
+              startedByMe: true,
+            };
+          } catch {
+            return null;
+          }
+        }
         return null;
       } finally {
         inFlightAutoStarts.delete(eventId);
       }
     })();
 
-    inFlightAutoStarts.set(eventId, task);
+    if (!options?.forceReplaceRoom) {
+      inFlightAutoStarts.set(eventId, task);
+    }
     return task;
   },
 

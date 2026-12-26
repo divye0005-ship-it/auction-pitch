@@ -148,7 +148,7 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     setAutoStartingEventId(autoSlotInfo.targetEventId);
 
     eventService
-      .autoStartScheduledEventIfDue(autoSlotInfo.targetEventId, user)
+      .autoStartScheduledEventIfDue(autoSlotInfo.targetEventId, user, { backgroundOnly: true })
       .then((res) => {
         if (!res) {
           autoStartedIdsRef.current.delete(autoSlotInfo.targetEventId);
@@ -394,6 +394,14 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
       if (!fresh) return;
       if (isAutoMiniEventId(fresh.eventId)) {
         setAutoMiniDoc(fresh);
+        if (
+          myAutoMiniHint &&
+          myAutoMiniHint.eventId === fresh.eventId &&
+          !getUserTicketInEvent(fresh, user?.uid)
+        ) {
+          setMyAutoMiniHint(null);
+          safeRemoveItem(AUTO_MINI_MY_SLOT_KEY);
+        }
         return;
       }
       setPinnedEvents((prev) => {
@@ -417,8 +425,17 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     setAutoStartingEventId(ev.eventId);
     try {
       const fresh = (await eventService.getFreshEvent(ev.eventId)) || ev;
-      if (isAutoMiniEventId(fresh.eventId)) {
+      const isAutoMini = isAutoMiniEventId(fresh.eventId);
+      if (isAutoMini) {
         setAutoMiniDoc(fresh);
+        if (
+          myAutoMiniHint &&
+          myAutoMiniHint.eventId === fresh.eventId &&
+          !getUserTicketInEvent(fresh, user.uid)
+        ) {
+          setMyAutoMiniHint(null);
+          safeRemoveItem(AUTO_MINI_MY_SLOT_KEY);
+        }
       } else {
         setPinnedEvents((prev) =>
           prev.map((item) => (item.eventId === fresh.eventId ? fresh : item))
@@ -432,8 +449,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
       }
 
       const startMs = getEventStartTimeMs(fresh);
-      if (startMs > 0 && Date.now() >= startMs) {
-        const started = await eventService.autoStartScheduledEventIfDue(fresh.eventId, user);
+      if (isAutoMini || (startMs > 0 && Date.now() >= startMs)) {
+        const started = await eventService.autoStartScheduledEventIfDue(fresh.eventId, user, {
+          forceReplaceRoom: isAutoMini,
+          preferredTeamCode: myAutoMiniHint?.teamCode,
+        });
         if (started) {
           autoStartedIdsRef.current.add(fresh.eventId);
           if (isAutoMiniEventId(started.event.eventId)) {
@@ -447,6 +467,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
           onEnterLiveTournament(started.room.roomId, started.event.eventId);
           return;
         }
+      }
+
+      if (startMs > 0 && Date.now() >= startMs) {
+        onNotify?.('Creating a fresh live auction room for you — please tap Enter Live again!');
+        return;
       }
 
       onNotify?.(
