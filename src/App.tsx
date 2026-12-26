@@ -11,8 +11,7 @@ import ChatPanel from './components/ChatPanel';
 import CookieConsentBanner from './components/CookieConsentBanner';
 import BuyAchievementsSection from './components/BuyAchievementsSection';
 import TeamLogo from './components/TeamLogo';
-import OfflineEventBanner from './components/OfflineEventBanner';
-import OfflineEventBookingModal from './components/OfflineEventBookingModal';
+import CreateRoomBanner from './components/CreateRoomBanner';
 import { Trophy, Plus, Users, LogIn, LogOut, Sun, Moon, Mail, ChevronRight, Play, LayoutDashboard, User as UserIcon, ArrowLeft, Award, Volume2, VolumeX, Zap, MessageSquare, Shield, Sparkles, Star, BookOpen, Info, HelpCircle, CheckCircle2, AlertCircle, Instagram, Send, Trash2, ExternalLink, Wallet, TrendingUp, ShieldCheck, X, Share2, Copy, Check, Heart, Coffee, Layers, Cookie } from 'lucide-react';
 import { SEO_PAGES, SEO_SLUGS } from './seo/seoPagesData';
 import { LEGAL_PAGES } from './seo/legalPagesData';
@@ -69,7 +68,6 @@ export default function App() {
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
   const [showCookieSettings, setShowCookieSettings] = useState(false);
   const [showMiniPromo, setShowMiniPromo] = useState(false);
-  const [showOfflineEventModal, setShowOfflineEventModal] = useState(false);
   const [miniPromoContext, setMiniPromoContext] = useState<'visit' | 'post_game'>('visit');
   const [pendingOpenRoomsAfterLogin, setPendingOpenRoomsAfterLogin] = useState(false);
   const [openMiniSelectorSignal, setOpenMiniSelectorSignal] = useState(0);
@@ -836,6 +834,20 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenCreateRoom = (mode: 'create' | 'join' = 'create') => {
+    if (room) {
+      setRoom(null);
+    }
+    if (!user) {
+      setPendingOpenRoomsAfterLogin(true);
+      handleLogin();
+      return;
+    }
+    setRoomsTabMode(mode);
+    setCurrentView('rooms');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleLeaveRoom = async () => {
     if (!room || !user) return;
     dbService.flushPendingUserWrites(user.uid).catch(() => {});
@@ -1180,12 +1192,12 @@ export default function App() {
               ))}
             </div>
 
-            {/* Featured Offline Delhi Event Banner (Auction Pitch Presents: Real Auction) */}
+            {/* Create Your Own Private Multiplayer Auction Room Banner */}
             <div className="mt-14 w-full text-left">
-              <OfflineEventBanner
+              <CreateRoomBanner
                 variant="hero"
-                onBookTicket={() => setShowOfflineEventModal(true)}
-                onNavigate={navigateTo}
+                onCreateRoom={() => handleOpenCreateRoom('create')}
+                onJoinRoom={() => handleOpenCreateRoom('join')}
               />
             </div>
 
@@ -1478,10 +1490,10 @@ export default function App() {
                     currentUserRank={userRank}
                   />
                 </Suspense>
-                <OfflineEventBanner
+                <CreateRoomBanner
                   variant="compact"
-                  onBookTicket={() => setShowOfflineEventModal(true)}
-                  onNavigate={navigateTo}
+                  onCreateRoom={() => handleOpenCreateRoom('create')}
+                  onJoinRoom={() => handleOpenCreateRoom('join')}
                 />
               </div>
             ) : currentView === 'profile' ? (
@@ -1678,12 +1690,12 @@ export default function App() {
                       />
                     </div>
 
-                    {/* Offline Delhi Event Banner in Profile */}
+                    {/* Create Room Banner in Profile */}
                     <div className="w-full mt-6">
-                      <OfflineEventBanner
+                      <CreateRoomBanner
                         variant="compact"
-                        onBookTicket={() => setShowOfflineEventModal(true)}
-                        onNavigate={navigateTo}
+                        onCreateRoom={() => handleOpenCreateRoom('create')}
+                        onJoinRoom={() => handleOpenCreateRoom('join')}
                       />
                     </div>
 
@@ -1988,13 +2000,6 @@ export default function App() {
                     )}
                   </div>
                 </div>
-
-                {/* Offline Delhi Event Banner in Rooms Tab */}
-                <OfflineEventBanner
-                  variant="compact"
-                  onBookTicket={() => setShowOfflineEventModal(true)}
-                  onNavigate={navigateTo}
-                />
               </div>
             ) : (
               /* PLAY TAB — STRICT SEQUENCE: 1) Small Resume Bar -> 2) Pinned Auctions -> 3) Free Offline Auction -> 4) Best Buy & Most Expensive Buy */
@@ -2120,11 +2125,11 @@ export default function App() {
                   />
                 </div>
 
-                {/* 5. Featured Real Auction – Offline Delhi Event Banner */}
-                <OfflineEventBanner
+                {/* 5. Create Room Banner */}
+                <CreateRoomBanner
                   variant="compact"
-                  onBookTicket={() => setShowOfflineEventModal(true)}
-                  onNavigate={navigateTo}
+                  onCreateRoom={() => handleOpenCreateRoom('create')}
+                  onJoinRoom={() => handleOpenCreateRoom('join')}
                 />
               </div>
             )}
@@ -2364,7 +2369,7 @@ export default function App() {
                   setCurrentView('play');
                   setOpenMiniSelectorSignal((n) => n + 1);
                 }}
-                onBookOfflineEvent={() => setShowOfflineEventModal(true)}
+                onCreateRoom={() => handleOpenCreateRoom('create')}
                 onNavigate={navigateTo}
               />
             </Suspense>
@@ -2856,21 +2861,8 @@ export default function App() {
           triggerContext={miniPromoContext}
           onClose={() => setShowMiniPromo(false)}
           onBookNow={handlePromoBookNow}
-          onBookOfflineEvent={() => {
-            setShowMiniPromo(false);
-            setShowOfflineEventModal(true);
-          }}
         />
       </Suspense>
-
-      {/* Offline Delhi Event Ticket Booking Modal (100% Refund Guarantee) */}
-      <OfflineEventBookingModal
-        isOpen={showOfflineEventModal}
-        onClose={() => setShowOfflineEventModal(false)}
-        onNavigate={navigateTo}
-        defaultName={user?.displayName || ''}
-        defaultEmail={user?.email || ''}
-      />
 
       {/* Global GDPR/AdSense Cookie Consent Banner */}
       <CookieConsentBanner
