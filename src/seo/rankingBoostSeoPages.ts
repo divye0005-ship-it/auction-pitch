@@ -114,7 +114,7 @@ export const RANKING_BOOST_SEO_PAGES: Record<string, SeoPageData> = {
       '/ipl-auction-game-with-friends',
       '/ipl-2026-mega-auction-simulator',
       '/ipl-auction-2026',
-      '/offline-ipl-auction-delhi',
+      '/fantasy-ipl-auction-game',
     ],
   },
 
@@ -310,7 +310,7 @@ export const RANKING_BOOST_SEO_PAGES: Record<string, SeoPageData> = {
       '/ipl-auction-2026',
       '/mega-ipl-auction',
       '/ipl-auction-rules-and-purse-guide',
-      '/offline-ipl-auction-delhi',
+      '/build-your-ipl-team',
     ],
   },
 

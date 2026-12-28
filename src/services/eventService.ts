@@ -1322,6 +1322,10 @@ export const eventService = {
       const slotNumber = availability.nextSlotNumber;
       const seatKey = `${teamCode}_${slotNumber}`;
       const isFree = currentEvent.dealPrice === 0;
+      if (!isFree && !cleanUtr) {
+        throw new Error('Please enter a valid UPI transaction reference (UTR) for paid entries.');
+      }
+      const claimStatus = isFree ? 'approved' : 'pending_review';
       const now = Date.now();
 
       const publicSeat: EventTicketSlot = {
@@ -1333,7 +1337,7 @@ export const eventService = {
         userEmail: '',
         photoURL: user.photoURL || '',
         utr: '',
-        status: 'approved',
+        status: claimStatus,
         claimedAt: now,
       };
 
@@ -1376,7 +1380,7 @@ export const eventService = {
         photoURL: user.photoURL || '',
         utr: isFree ? 'FREE_ENTRY' : cleanUtr,
         amountPaid: currentEvent.dealPrice,
-        status: 'approved',
+        status: claimStatus,
         claimedAt: now,
         createdAt: serverTimestamp(),
       });

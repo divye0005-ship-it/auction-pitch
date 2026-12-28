@@ -286,7 +286,7 @@ const RoomLobby: React.FC<RoomLobbyProps> = ({ room, user, onLeave, onShowSuppor
           <ul className="space-y-3">
             {[
               "₹100 Crore starting purse (₹125 Cr in Official IPL Auctions)",
-              "Base price starts at ₹25 Lakhs",
+              "Base price starts at ₹50 Lakhs",
               "Real-time bidding with friends or bots",
               "Highest bidder wins the player",
               AUCTION_FORMAT_RULES.miniFull,

@@ -192,7 +192,7 @@ const Leaderboard: React.FC<LeaderboardProps> = ({ onBack, currentUser, currentU
 
       {/* Quota-Friendly Live Indicator */}
       <div className="mt-8 text-center text-[11px] text-slate-500 font-medium">
-        ⚡ Leaderboard updates cached every 3 minutes to keep gameplay ultra-fast & seamless.
+        ⚡ Leaderboard updates cached every 30 minutes to keep gameplay ultra-fast & seamless.
       </div>
     </div>
   );

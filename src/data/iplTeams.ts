@@ -125,10 +125,10 @@ export const IPL_TEAM_MAP: Record<IplTeamCode, IplTeamMeta> = IPL_TEAMS.reduce(
 export const AUCTION_FORMAT_RULES = {
   miniShort: 'Mini Auction: FREE · Auto-starts every 1 hour (24/7)',
   miniFull: 'Mini Auction is 100% FREE, runs 24/7 every 1 hour automatically, and closes when all players finish.',
-  megaShort: 'Mega Auction: ₹9 Ticket · Win Smartwatch, Gaming Console, Cricket Bat & more!',
+  megaShort: 'Mega Auction: Full 10-team franchise rebuild simulation',
   megaFull:
-    'Mega Auction entry ticket is ₹9 — grab a chance to win exciting prizes like Smartwatch, Gaming Console, Cricket Bat & more!',
-  megaPrizeLabel: 'Smartwatch, Gaming Console, Cricket Bat & more',
+    'Mega Auction lets all 10 IPL franchises rebuild from scratch with a ₹125 Cr purse, 18–25 squad size, and max 8 overseas players.',
+  megaPrizeLabel: 'Mega Auction Champion Trophy',
   miniPrizeLabel: 'Daily Champion Trophy',
 } as const;
 

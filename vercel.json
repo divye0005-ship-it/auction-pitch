@@ -38,9 +38,16 @@
       ]
     }
   ],
+  "redirects": [
+    { "source": "/offline-ipl-auction-delhi", "destination": "/", "permanent": true },
+    { "source": "/real-auction-event-delhi", "destination": "/", "permanent": true },
+    { "source": "/offline-cricket-auction-tickets", "destination": "/", "permanent": true },
+    { "source": "/ipl-auction-event-near-me", "destination": "/", "permanent": true },
+    { "source": "/divye-lalwani-auction-pitch", "destination": "/about", "permanent": true }
+  ],
   "rewrites": [
     {
-      "source": "/((?!assets/|favicon|apple-touch-icon|android-chrome|site\\.webmanifest|robots\\.txt|sitemap\\.xml|ads\\.txt|google.*\\.html).*)",
+      "source": "/((?!assets/|favicon|apple-touch-icon|android-chrome|site\\.webmanifest|robots\\.txt|sitemap\\.xml|llms\\.txt|ads\\.txt|google.*\\.html).*)",
       "destination": "/index.html"
     }
   ]

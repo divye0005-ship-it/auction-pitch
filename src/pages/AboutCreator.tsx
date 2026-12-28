@@ -1,37 +1,8 @@
 import React from 'react';
 
 export default function AboutCreator() {
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@type": "Person",
-    "name": "Divye Lalwani",
-    "jobTitle": "Founder of numystic.in & Creator of Auction Pitch",
-    "founder": {
-      "@type": "Organization",
-      "name": "numystic.in",
-      "url": "https://numystic.in"
-    },
-    "address": {
-      "@type": "PostalAddress",
-      "addressLocality": "New Delhi",
-      "addressCountry": "India"
-    },
-    "url": "https://auctionpitch.vercel.app/about",
-    "sameAs": [
-      "https://numystic.in",
-      "https://www.linkedin.com/in/divyelalwani"
-    ],
-    "description": "Divye Lalwani is the Founder of numystic.in, Creator of Auction Pitch, and Organizer of Real Auction – Offline IPL-Style Auction Event in Delhi."
-  };
-
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans">
-      <title>About Divye Lalwani — Founder of numystic.in & Organizer of Real Auction Delhi</title>
-      <meta name="description" content="Meet Divye Lalwani, Founder of numystic.in, Creator of Auction Pitch, and organizer of Real Auction – Offline IPL-Style Auction Event in Delhi." />
-      <script type="application/ld+json">
-        {JSON.stringify(structuredData)}
-      </script>
-
       <main className="max-w-3xl mx-auto px-6 py-16">
         <div className="bg-slate-800 rounded-3xl p-10 border border-slate-700 shadow-2xl relative overflow-hidden">
           {/* Decorative background glow */}
@@ -43,7 +14,7 @@ export default function AboutCreator() {
               About Divye Lalwani
             </h1>
             <p className="text-sm font-bold text-cyan-400 uppercase tracking-widest mb-4">
-              Founder of numystic.in • Creator of Auction Pitch • Organizer of Real Auction Delhi
+              Creator of Auction Pitch
             </p>
             <div className="h-1 w-20 bg-gradient-to-r from-cyan-400 to-blue-500 mx-auto rounded-full"></div>
           </header>
@@ -51,17 +22,12 @@ export default function AboutCreator() {
           <article className="prose prose-invert prose-lg max-w-none relative z-10">
             <h2 className="text-2xl font-bold text-cyan-400">Who is Divye Lalwani?</h2>
             <p className="text-slate-300 leading-relaxed">
-              I am <strong>Divye Lalwani</strong> — entrepreneur, independent builder, and <strong>Founder of <a href="https://numystic.in" target="_blank" rel="noopener noreferrer" className="text-cyan-400 hover:underline">numystic.in</a></strong>, based in New Delhi, India. I specialize in building high-engagement digital products, community experiences, and modern web applications.
-            </p>
-
-            <h2 className="text-2xl font-bold text-cyan-400 mt-8">Organizing REAL AUCTION — Offline IPL-Style Event in Delhi</h2>
-            <p className="text-slate-300 leading-relaxed">
-              Bringing the thrill of Auction Pitch off the screen and onto a live stage, I am organizing <strong>Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi</strong> (Audience Tickets ₹999, MRP ₹4,999). Every booking is protected by a clear <strong>100% Refund Guarantee</strong>: if we do not get the required number of responses to host the event, we will refund the full ticket price.
+              I am <strong>Divye Lalwani</strong> — entrepreneur and independent builder based in New Delhi, India. I specialize in building high-engagement digital products, community experiences, and modern web applications.
             </p>
 
             <h2 className="text-2xl font-bold text-cyan-400 mt-8">Why I Built Auction Pitch</h2>
             <p className="text-slate-300 leading-relaxed">
-              Like millions of Indians, I am a massive cricket fan who finds the IPL mega auction to be the ultimate high-stakes game of strategy, purse math, and psychology. I built <strong>Auction Pitch</strong> so fans can experience real-time multiplayer and AI-powered auction rooms anytime, and now connect in person in Delhi.
+              Like millions of Indians, I am a massive cricket fan who finds the IPL mega auction to be the ultimate high-stakes game of strategy, purse math, and psychology. I built <strong>Auction Pitch</strong> (an IPL cricket auction simulator — not the card game Setback) so fans can experience real-time multiplayer and AI-powered auction rooms anytime for free.
             </p>
           </article>
 

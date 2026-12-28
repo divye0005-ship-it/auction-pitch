@@ -119,47 +119,33 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
 
   '/terms-of-service': {
     slug: '/terms-of-service',
-    title: 'Terms of Service & Offline Event Refund Policy – Auction Pitch',
-    metaDescription: 'Review the Auction Pitch Terms of Service covering online virtual gameplay, Real Auction Delhi offline event tickets organized by Divye Lalwani (Founder of numystic.in), and our 100% refund guarantee if required responses are not met.',
-    h1: 'Terms of Service & Refund Policy',
-    badge: 'Usage Terms & Refunds',
+    title: 'Terms of Service – Auction Pitch',
+    metaDescription: 'Review the Auction Pitch Terms of Service for free online IPL & cricket auction simulator gameplay, accounts, and acceptable use.',
+    h1: 'Terms of Service',
+    badge: 'Usage Terms',
     lastUpdated: LEGAL_LAST_UPDATED,
     schemaType: 'WebPage',
     intro:
       'By accessing Auction Pitch (' +
       BASE_URL +
-      '), playing online rooms, or booking tickets for the Auction Pitch Presents: REAL AUCTION offline event in Delhi, you agree to these Terms of Service and Refund Conditions. Please read them carefully.',
+      ') and playing online rooms, you agree to these Terms of Service. Please read them carefully.',
     sections: [
       {
-        heading: '1. Online Virtual Simulation & Offline Event Separation',
+        heading: '1. Online Virtual Simulation',
         paragraphs: [
-          'Auction Pitch’s online web game is a cricket auction simulation created for entertainment and strategy practice. All online game budgets (such as the ₹100 Cr / ₹125 Cr virtual purse), bids, player valuations, and leaderboard points are 100% virtual and carry zero real-world monetary value.',
-          'Separately, Auction Pitch organizes real-world community events such as "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi" (Audience Ticket ₹999, MRP ₹4,999), organized by Divye Lalwani (Creator of Auction Pitch & Founder of numystic.in).',
+          'Auction Pitch is a free online IPL & T20 cricket auction simulation game created for entertainment and strategy practice (not the trick-taking card game Setback / Auction Pitch). All in-game budgets (₹100 Cr standard / ₹125 Cr hourly Mini Auctions), bids, player valuations, and leaderboard points are 100% virtual and carry zero real-world monetary value.',
         ],
       },
       {
-        heading: '2. Offline Event Tickets & 100% Refund Guarantee (Real Auction – Delhi)',
+        heading: '2. Independent Fan Project Notice',
         paragraphs: [
-          'Tickets booked for "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi" (Tentative Date: 27 December at Delhi, venue revealing soon; Audience Ticket ₹999, original MRP ₹4,999) are organized and managed directly by Divye Lalwani, Founder of numystic.in and Creator of Auction Pitch.',
-          '100% Refund Guarantee: Hosting an authentic stadium-style live auction in Delhi requires a minimum threshold of confirmed attendees and registrations. If we do not get the required number of responses to host the offline event, we will refund 100% of the ticket price to every ticket holder—no deductions and no hidden fees.',
-        ],
-        bulletPoints: [
-          'Tentative Schedule & Venue: 27 December at Delhi (exact venue revealing soon to confirmed ticket holders).',
-          'Full Refund Trigger: If the minimum required number of responses/registrations is not met, or if the organizer reschedules/cancels the event, 100% of the paid ticket amount (₹999 per ticket) will be refunded automatically.',
-          'Refund Timeline & Method: Refunds are processed directly back to the original UPI ID or payment source within 5–7 working days of the official announcement.',
-          'Direct Organizer Accountability: All Delhi offline event bookings and refund requests are handled directly by organizer Divye Lalwani (Founder of numystic.in) via ' + SITE_CONTACT_EMAIL + '.',
+          'Auction Pitch is an independent fan-built game created by Divye Lalwani. It is not affiliated with, sponsored by, authorized by, or endorsed by the Board of Control for Cricket in India (BCCI), the Indian Premier League (IPL), or any individual cricket franchise or player.',
         ],
       },
       {
-        heading: '3. Independent Fan Project Notice',
+        heading: '3. Acceptable Use & Multiplayer Conduct',
         paragraphs: [
-          'Auction Pitch and its community events are independent fan-built initiatives organized by Divye Lalwani (Founder of numystic.in). They are not affiliated with, sponsored by, authorized by, or endorsed by the Board of Control for Cricket in India (BCCI), the Indian Premier League (IPL), or any individual cricket franchise or player.',
-        ],
-      },
-      {
-        heading: '4. Acceptable Use & Multiplayer Conduct',
-        paragraphs: [
-          'To keep public rooms, private lobbies, and offline live venues enjoyable for everyone, you agree not to:',
+          'To keep public rooms and private lobbies enjoyable for everyone, you agree not to:',
         ],
         bulletPoints: [
           'Post abusive, hateful, harassing, spammy, or illegal content in live room chat or display names.',
@@ -169,27 +155,27 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
         ],
       },
       {
-        heading: '5. Accounts, Guest Sessions & Room Expiration',
+        heading: '4. Accounts, Guest Sessions & Room Expiration',
         paragraphs: [
           'You are responsible for activity under your signed-in account. To maintain server stability and keep public lobbies current, inactive rooms are automatically deleted after 1 hour. We reserve the right to remove abusive usernames, reset manipulated scores, or restrict access if these Terms are violated.',
         ],
       },
       {
-        heading: '6. Intellectual Property & Third-Party Links',
+        heading: '5. Intellectual Property & Third-Party Links',
         paragraphs: [
-          'The Auction Pitch application design, custom game engine, original strategy guides, event banners, and branding belong to the site creator. External links (such as numystic.in, social platforms, or advertiser links) lead to third-party sites governed by their own terms and privacy policies.',
+          'The Auction Pitch application design, custom game engine, original strategy guides, and branding belong to the site creator. External links (such as social platforms or advertiser links) lead to third-party sites governed by their own terms and privacy policies.',
         ],
       },
       {
-        heading: '7. Service Availability & Limitation of Liability',
+        heading: '6. Service Availability & Limitation of Liability',
         paragraphs: [
-          'Auction Pitch is provided "as is" and "as available" without warranties of uninterrupted uptime or error-free operation. For offline event tickets, organizer liability is strictly limited to a 100% refund of the ticket price paid if the required number of responses is not met or if the event is cancelled.',
+          'Auction Pitch is provided "as is" and "as available" without warranties of uninterrupted uptime or error-free operation.',
         ],
       },
       {
-        heading: '8. Contact Regarding Terms & Ticket Refunds',
+        heading: '7. Contact Regarding Terms',
         paragraphs: [
-          'If you have questions about these Terms of Service, offline event bookings, or our 100% ticket refund policy, please contact Divye Lalwani directly at ' +
+          'If you have questions about these Terms of Service, please contact Divye Lalwani directly at ' +
             SITE_CONTACT_EMAIL +
             '.',
         ],
@@ -199,33 +185,31 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
 
   '/about': {
     slug: '/about',
-    title: 'About Auction Pitch & Divye Lalwani (Founder of numystic.in)',
-    metaDescription: 'Learn the story behind Auction Pitch and Real Auction Delhi, created and organized by Divye Lalwani — Founder of numystic.in in New Delhi.',
-    h1: 'About Auction Pitch & Divye Lalwani',
-    badge: 'Our Story & Organizer',
+    title: 'About Auction Pitch – Free Online IPL Auction Game',
+    metaDescription: 'Learn the story behind Auction Pitch, created by Divye Lalwani in New Delhi — a free online IPL & cricket auction simulator game (not the card game Setback).',
+    h1: 'About Auction Pitch',
+    badge: 'Our Story',
     lastUpdated: LEGAL_LAST_UPDATED,
     schemaType: 'AboutPage',
     intro:
-      'Auction Pitch is a free browser-based IPL & T20 cricket auction simulation game and the home of REAL AUCTION — an offline IPL-style live auction event in Delhi, founded and organized by Divye Lalwani (Founder of numystic.in).',
+      'Auction Pitch is a free browser-based IPL & T20 cricket auction simulation game (not the trick-taking card game Setback / Auction Pitch), founded by Divye Lalwani in New Delhi, India.',
     sections: [
       {
         heading: 'Why Auction Pitch Exists',
         paragraphs: [
           'Traditional fantasy cricket apps let every user pick the exact same superstars under static credits, missing the best part of cricket team-building: live price discovery, bidding wars, scarce roles, and tight purse math.',
-          'Auction Pitch was created to give cricket fans a fast, zero-download auction floor that works identically on mobile phones and desktops. Now, we are also bringing that exact gavel energy offline to Delhi with Auction Pitch Presents: REAL AUCTION.',
+          'Auction Pitch was created to give cricket fans a fast, zero-download auction floor that works identically on mobile phones and desktops.',
         ],
       },
       {
-        heading: 'Meet the Creator & Event Organizer: Divye Lalwani (Founder of numystic.in)',
+        heading: 'Meet the Creator: Divye Lalwani',
         paragraphs: [
-          'Auction Pitch is independently designed, developed, and led by Divye Lalwani — entrepreneur, digital strategist, and Founder of numystic.in (https://numystic.in), based in New Delhi, India.',
-          'Alongside building numystic.in and scaling Auction Pitch online, Divye Lalwani is personally organizing "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi" (Audience Ticket ₹999, MRP ₹4,999). Every ticket is backed by a transparent 100% Refund Guarantee: if we do not get the required number of responses, we will refund the full ticket price.',
+          'Auction Pitch is independently designed, developed, and maintained by Divye Lalwani, based in New Delhi, India.',
         ],
         bulletPoints: [
-          'Founder of numystic.in (https://numystic.in) & Creator of Auction Pitch',
-          'Organizer of REAL AUCTION – Offline IPL-Style Auction Event in Delhi',
-          '100% Refund Guarantee on Offline Event Tickets if required responses are not met',
+          'Creator of Auction Pitch (https://auctionpitch.vercel.app/)',
           'Based in New Delhi, India — Direct Contact: ' + SITE_CONTACT_EMAIL,
+          'LinkedIn: https://www.linkedin.com/in/divyelalwani',
         ],
       },
       {
@@ -234,16 +218,16 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
           'Auction Pitch combines a responsive React interface with real-time cloud room synchronization for multiplayer tables and an instant zero-latency local engine for solo AI matches:',
         ],
         bulletPoints: [
-          'Authentic IPL Purse & Squad Math: Every manager must balance star signings with squad depth across Batters, Bowlers, All-Rounders, and Wicket-Keepers.',
+          'Authentic IPL Purse & Squad Math: Standard rooms start with ₹100 Cr; free hourly Mini Auctions use ₹125 Cr with 18–25 squad limits and max 8 overseas.',
           'Fair Overtime Gavel: Choose 10s, 15s, or 30s timers. Any late bid extends the clock cleanly so no player is stolen unfairly by network jitter.',
-          'Smart AI Opponents: Solo and hybrid lobbies feature realistic purse-aware bots that preserve funds for a complete 18+ player squad.',
-          'Original Strategy Library: Alongside the game, we publish original auction strategy guides, budget frameworks, and Delhi offline event updates.',
+          'Smart AI Opponents: Solo and hybrid lobbies feature realistic purse-aware bots that preserve funds for a complete squad.',
+          'Original Strategy Library: Alongside the game, we publish original auction strategy guides and budget frameworks.',
         ],
       },
       {
-        heading: 'Our Commitment to Fair Play & Transparent Events',
+        heading: 'Our Commitment to Fair Play',
         paragraphs: [
-          'Auction Pitch’s online game remains accessible to everyone with zero pay-to-win advantages. For our live offline Delhi event, Divye Lalwani and the Auction Pitch team operate with a strict community-first rule: if we do not receive the required number of responses to host the show at full scale, 100% of every ticket price is refunded promptly.',
+          'Auction Pitch remains free and accessible to everyone with zero pay-to-win advantages and zero real-money wagering.',
         ],
       },
     ],
@@ -251,34 +235,26 @@ export const LEGAL_PAGES: Record<string, LegalPageData> = {
 
   '/contact': {
     slug: '/contact',
-    title: 'Contact Divye Lalwani & Auction Pitch – Support & Delhi Event Tickets',
-    metaDescription: 'Contact Divye Lalwani (Founder of numystic.in & Organizer of Real Auction Delhi) for offline event tickets, 100% refund support, sponsorships, or Auction Pitch feedback.',
-    h1: 'Contact Auction Pitch & Event Organizer',
-    badge: 'Support & Delhi Event Desk',
+    title: 'Contact Auction Pitch – Support & Feedback',
+    metaDescription: 'Contact Divye Lalwani for Auction Pitch feedback, bug reports, or privacy requests.',
+    h1: 'Contact Auction Pitch',
+    badge: 'Support Desk',
     lastUpdated: LEGAL_LAST_UPDATED,
     schemaType: 'ContactPage',
     intro:
-      'Have questions about Auction Pitch, want to book or confirm tickets for REAL AUCTION – Offline IPL-Style Auction Event in Delhi, inquire about sponsorships, or request a refund under our 100% Refund Guarantee? Reach organizer Divye Lalwani (Founder of numystic.in) directly below.',
+      'Have questions, bug reports, or feedback about Auction Pitch? Reach creator Divye Lalwani directly below.',
     showContactForm: true,
     sections: [
       {
-        heading: 'Direct Contact Channels (Divye Lalwani – Founder of numystic.in)',
+        heading: 'Direct Contact Channels',
         paragraphs: [
-          'You can reach Auction Pitch creator and Delhi offline event organizer Divye Lalwani directly through these official channels:',
+          'You can reach Auction Pitch directly through these official channels:',
         ],
         bulletPoints: [
-          'Email Support, Delhi Event Tickets & Refunds: ' + SITE_CONTACT_EMAIL + ' (typical response time: 24 hours)',
-          'Organizer Venture: Founder of numystic.in (https://numystic.in)',
+          'Email Support & Feedback: ' + SITE_CONTACT_EMAIL + ' (typical response time: 24 hours)',
           'Community Updates & Live Alerts: Telegram Community (https://t.me/+SFengSbGUOUyNmQ1)',
-          'Organizer Profile: LinkedIn (https://www.linkedin.com/in/divyelalwani)',
-          'Event City & Base: New Delhi, India',
-        ],
-      },
-      {
-        heading: 'Offline Event Ticket & 100% Refund Inquiries',
-        paragraphs: [
-          'For "Auction Pitch Presents: REAL AUCTION – Delhi" audience tickets (₹999, MRP ₹4,999), include your name, phone number, ticket quantity, and UPI reference (if paid) so we can send your confirmation right away.',
-          'Remember: If we do not get the required number of responses to run the Delhi offline event, 100% of your ticket price will be refunded directly to your original payment method as outlined in our Terms of Service.',
+          'Creator Profile: LinkedIn (https://www.linkedin.com/in/divyelalwani)',
+          'Base: New Delhi, India',
         ],
       },
     ],

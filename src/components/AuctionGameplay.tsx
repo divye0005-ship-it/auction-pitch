@@ -809,7 +809,8 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
     }
   }, [room.hostId, user.uid, currentPlayer?.playerId, room.revealTimer, room.roomId, room.status, room.purseLimit, isEnding, isTournament, maxOverseas, maxSquadSize, minSquadSize, playerMap]);
 
-  const timerPercentage = (timeLeft / room.revealTimer) * 100;
+  const safeRevealTimer = room.revealTimer > 0 ? room.revealTimer : 15;
+  const timerPercentage = (timeLeft / safeRevealTimer) * 100;
 
   return (
     <div className="flex-1 p-3 sm:p-4 md:p-10 max-w-7xl mx-auto w-full pb-28 md:pb-12 relative">
@@ -846,19 +847,19 @@ const AuctionGameplay: React.FC<AuctionGameplayProps> = ({
             />
             
             {/* Timer Ring */}
-            <div className="absolute -top-4 -right-4 md:-top-6 md:-right-6 w-16 h-16 md:w-24 md:h-24">
-              <svg className="w-full h-full rotate-[-90deg]">
+            <div className="absolute -top-4 -right-4 md:-top-6 md:-right-6 w-16 h-16 md:w-24 md:h-24 z-20 rounded-full bg-[#080c14]/90 shadow-xl">
+              <svg className="w-full h-full rotate-[-90deg]" viewBox="0 0 100 100">
                 <circle
-                  cx="50%" cy="50%" r="40%"
-                  className="stroke-white/5 fill-none"
+                  cx="50" cy="50" r="40"
+                  className="stroke-white/10 fill-none"
                   strokeWidth="8"
                 />
                 <motion.circle
-                  cx="50%" cy="50%" r="40%"
+                  cx="50" cy="50" r="40"
                   className={`fill-none ${timeLeft <= 5 ? 'stroke-red-500' : 'stroke-cyan-400'}`}
                   strokeWidth="8"
-                  strokeDasharray="251.2"
-                  animate={{ strokeDashoffset: 251.2 - (251.2 * timerPercentage) / 100 }}
+                  strokeDasharray="251.33"
+                  animate={{ strokeDashoffset: 251.33 - (251.33 * timerPercentage) / 100 }}
                   transition={{ duration: 1, ease: "linear" }}
                   strokeLinecap="round"
                 />

@@ -78,6 +78,11 @@ const AuctionCard: React.FC<AuctionCardProps> = React.memo(({ player, soldStatus
           <div className="h-[54%] relative overflow-hidden bg-gradient-to-b from-slate-800/80 via-[#0d1424] to-[#080c14]">
             <img
               src={resolvedPhotoSrc}
+              onLoad={(e) => {
+                if (!useFallbackAvatar && e.currentTarget.naturalWidth === 0) {
+                  setUseFallbackAvatar(true);
+                }
+              }}
               onError={() => {
                 if (!useFallbackAvatar) setUseFallbackAvatar(true);
               }}
@@ -103,10 +108,10 @@ const AuctionCard: React.FC<AuctionCardProps> = React.memo(({ player, soldStatus
               <span>{isOverseas ? `OS · ${player.country}` : 'India'}</span>
             </div>
 
-            {/* Score Badge (Top Right) */}
-            <div className="absolute top-3.5 right-3.5 w-11 h-11 md:w-13 md:h-13 rounded-xl bg-black/80 border border-white/15 flex flex-col items-center justify-center">
+            {/* Score Badge (Positioned below India/OS badge so top-right countdown timer never overlaps it) */}
+            <div className="absolute top-12 left-3.5 w-11 h-11 md:w-12 md:h-12 rounded-xl bg-black/85 border border-white/15 flex flex-col items-center justify-center shadow-lg">
               <span className="text-[8px] font-black text-slate-400 uppercase leading-none">Score</span>
-              <span className="text-sm md:text-lg font-black font-mono text-white leading-tight">{player.auctionScore}</span>
+              <span className="text-sm md:text-base font-black font-mono text-white leading-tight">{player.auctionScore}</span>
             </div>
           </div>
 

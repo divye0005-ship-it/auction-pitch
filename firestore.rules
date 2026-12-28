@@ -145,7 +145,10 @@ service cloud.firestore {
              data.amountPaid is number &&
              data.amountPaid in [0, 9] &&
              data.amountPaid == getAfter(/databases/$(database)/documents/events/$(data.eventId)).data.dealPrice &&
-             data.status in ['approved', 'pending_review'] &&
+             (
+               (data.amountPaid == 0 && data.status == 'approved') ||
+               (data.amountPaid > 0 && data.status == 'pending_review' && data.utr.size() >= 6)
+             ) &&
              data.claimedAt is number;
     }
 
@@ -173,12 +176,6 @@ service cloud.firestore {
             !request.resource.data.diff(resource.data).affectedKeys().hasAny(['totalWinnings']) ||
             (request.resource.data.totalWinnings is number && request.resource.data.totalWinnings <= resource.data.totalWinnings + 50000)
           )
-        ) ||
-        (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalWinnings']) &&
-          request.resource.data.totalWinnings is number &&
-          request.resource.data.totalWinnings > resource.data.totalWinnings &&
-          request.resource.data.totalWinnings <= resource.data.totalWinnings + 50000
         )
       );
     }
