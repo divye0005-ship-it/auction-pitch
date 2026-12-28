@@ -39,6 +39,7 @@ const CookieConsentBanner: React.FC<CookieConsentBannerProps> = ({
     <div
       role="dialog"
       aria-label="Cookie and Privacy Preferences"
+      data-nosnippet
       className="fixed bottom-4 inset-x-4 z-[900] max-w-3xl mx-auto"
     >
       <div className="rounded-2xl bg-[#0c1017]/95 backdrop-blur-xl border border-cyan-500/30 shadow-[0_12px_45px_rgba(0,0,0,0.75)] p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">

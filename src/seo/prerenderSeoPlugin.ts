@@ -3,7 +3,6 @@ import path from 'node:path';
 import type { Plugin } from 'vite';
 import { BASE_URL, SEO_CATEGORIES, SEO_PAGES, SEO_SLUGS, type SeoPageData } from './seoPagesData';
 import { LEGAL_PAGES, type LegalPageData } from './legalPagesData';
-import { OFFLINE_EVENT_CONFIG } from '../data/offlineEvent';
 
 function escapeHtml(input: string): string {
   return input
@@ -21,7 +20,7 @@ function buildPageSchema(page: SeoPageData, canonicalUrl: string): Record<string
       url: canonicalUrl,
       name: page.title,
       description: page.metaDescription,
-      inLanguage: 'en-US',
+      inLanguage: 'en-IN',
       isPartOf: {
         '@type': 'WebSite',
         '@id': `${BASE_URL}/#website`,
@@ -40,12 +39,20 @@ function buildPageSchema(page: SeoPageData, canonicalUrl: string): Record<string
       ],
     },
     {
-      '@type': 'SoftwareApplication',
-      name: 'Auction Pitch',
+      '@type': 'VideoGame',
+      '@id': `${BASE_URL}/#game`,
+      name: 'Auction Pitch – IPL & Cricket Auction Game',
       applicationCategory: 'GameApplication',
+      genre: ['Sports Simulation', 'Cricket', 'Strategy'],
+      gamePlatform: ['Web Browser', 'iOS', 'Android', 'Desktop'],
+      playMode: ['SinglePlayer', 'MultiPlayer'],
       operatingSystem: 'Web, iOS, Android, Desktop',
+      inLanguage: 'en-IN',
+      url: BASE_URL,
+      image: `${BASE_URL}/android-chrome-512x512.png`,
       offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR' },
-      description: 'Free online IPL auction simulator and cricket squad management game with live bidding and AI bots.',
+      description:
+        'Free online IPL & T20 cricket auction simulator game (not the trick-taking card game Auction Pitch / Setback) with live bidding, private rooms, and AI bots.',
     },
     {
       '@type': 'FAQPage',
@@ -73,58 +80,6 @@ function buildPageSchema(page: SeoPageData, canonicalUrl: string): Record<string
     });
   }
 
-  if (page.isOfflineEventPage) {
-    graph.push(
-      {
-        '@type': 'Event',
-        '@id': `${canonicalUrl}#event`,
-        name: `${OFFLINE_EVENT_CONFIG.brandTitle} – ${OFFLINE_EVENT_CONFIG.subtitle}`,
-        startDate: OFFLINE_EVENT_CONFIG.tentativeDateIso,
-        description: `${OFFLINE_EVENT_CONFIG.subtitle}. Tentative Date: ${OFFLINE_EVENT_CONFIG.tentativeDate} at ${OFFLINE_EVENT_CONFIG.venueStatus}. Audience Ticket ₹${OFFLINE_EVENT_CONFIG.ticketPrice} (MRP ₹${OFFLINE_EVENT_CONFIG.originalPrice}). Organized by ${OFFLINE_EVENT_CONFIG.organizerName} (Founder of ${OFFLINE_EVENT_CONFIG.organizerCompany}). ${OFFLINE_EVENT_CONFIG.refundShort}`,
-        eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-        eventStatus: 'https://schema.org/EventScheduled',
-        image: [`${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}`],
-        location: {
-          '@type': 'Place',
-          name: 'Delhi (Venue revealing soon)',
-          address: {
-            '@type': 'PostalAddress',
-            addressLocality: 'New Delhi',
-            addressRegion: 'Delhi',
-            addressCountry: 'IN',
-          },
-        },
-        organizer: {
-          '@type': 'Person',
-          name: OFFLINE_EVENT_CONFIG.organizerName,
-          url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
-          sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
-        },
-        offers: {
-          '@type': 'Offer',
-          name: 'Audience Ticket – Real Auction Delhi',
-          price: String(OFFLINE_EVENT_CONFIG.ticketPrice),
-          priceCurrency: 'INR',
-          availability: 'https://schema.org/InStock',
-          url: canonicalUrl,
-        },
-      },
-      {
-        '@type': 'Person',
-        '@id': `${BASE_URL}/#divye-lalwani`,
-        name: OFFLINE_EVENT_CONFIG.organizerName,
-        jobTitle: 'Founder of numystic.in & Creator of Auction Pitch',
-        url: `${BASE_URL}${OFFLINE_EVENT_CONFIG.organizerSeoSlug}`,
-        sameAs: [OFFLINE_EVENT_CONFIG.organizerCompanyUrl, 'https://www.linkedin.com/in/divyelalwani'],
-        founder: {
-          '@type': 'Organization',
-          name: OFFLINE_EVENT_CONFIG.organizerCompany,
-          url: OFFLINE_EVENT_CONFIG.organizerCompanyUrl,
-        },
-      }
-    );
-  }
-
   return { '@context': 'https://schema.org', '@graph': graph };
 }
 
@@ -138,7 +93,7 @@ function buildLegalSchema(page: LegalPageData, canonicalUrl: string): Record<str
         url: canonicalUrl,
         name: page.title,
         description: page.metaDescription,
-        inLanguage: 'en-US',
+        inLanguage: 'en-IN',
         isPartOf: {
           '@type': 'WebSite',
           '@id': `${BASE_URL}/#website`,
@@ -300,16 +255,16 @@ function buildHomepageInnerHtml(): string {
 
   return `<main>
         <h1 style="font-size:2rem;font-weight:900;margin:12px 0">Auction Pitch – Free Online IPL &amp; Cricket Auction Game</h1>
-        <p>Play the free real-time multiplayer IPL auction game and cricket auction simulator in your browser. Bid live with a ₹100 Cr or ₹125 Cr purse against friends or smart AI bots with zero download required.</p>
+        <p>Play Auction Pitch — the free real-time multiplayer IPL &amp; T20 cricket auction simulator game (not the trick-taking card game Auction Pitch / Setback). Bid live with a ₹100 Cr purse (₹125 Cr in free hourly Mini Auctions) against friends or smart AI bots with zero download required.</p>
         <h2>Top Features of Auction Pitch</h2>
         <ul>
           <li>Real-time multiplayer private rooms with 6-character WhatsApp share codes and live room chat</li>
-          <li>Daily Free IPL Mini Auctions and highlighted ₹9 IPL Mega Auctions with exciting prizes</li>
+          <li>Free hourly IPL Mini Auctions running 24/7 with all 10 franchise badges</li>
           <li>Instant Free Solo mode against 9 smart budget-aware IPL franchise AI teams</li>
-          <li>Auction Pitch Presents REAL AUCTION – Offline IPL-Style Event in Delhi (Tentative 27 December, Venue revealing soon) organized by Divye Lalwani (Founder of numystic.in), ₹999 tickets with 100% Refund Guarantee</li>
+          <li>227+ IPL &amp; T20 cricketers with strike rates, economy, averages, and Auction Scores</li>
         </ul>
         <nav aria-label="Explore Auction Pitch Guides">
-          <h2>Explore All IPL Auction Guides &amp; Offline Event Pages</h2>
+          <h2>Explore All IPL Auction Guides</h2>
           <ul>
             <li><a href="/cricket-auction-hub" style="color:#22d3ee">IPL Cricket Auction Master Hub</a></li>
             ${links}
@@ -324,25 +279,23 @@ function buildHomepageInnerHtml(): string {
 }
 
 function buildGeneratedSitemapXml(): string {
-  const today = new Date().toISOString().slice(0, 10);
-  const urls: Array<{ loc: string; changefreq: string; priority: string }> = [
-    { loc: `${BASE_URL}/`, changefreq: 'daily', priority: '1.0' },
-    { loc: `${BASE_URL}/cricket-auction-hub`, changefreq: 'weekly', priority: '0.9' },
+  const defaultLastMod = '2026-12-28';
+  const urls: Array<{ loc: string; changefreq: string; priority: string; lastmod: string }> = [
+    { loc: `${BASE_URL}/`, changefreq: 'daily', priority: '1.0', lastmod: defaultLastMod },
+    { loc: `${BASE_URL}/cricket-auction-hub`, changefreq: 'weekly', priority: '0.9', lastmod: defaultLastMod },
   ];
 
   for (const slug of SEO_SLUGS) {
     const clean = slug.replace(/^\/+|\/+$/g, '');
     if (!clean) continue;
-    const page = SEO_PAGES[slug];
-    const priority = page?.isOfflineEventPage
+    const priority = ['/build-your-ipl-team', '/ipl-team-builder-game', '/ipl-auction-2026', '/ipl-mock-auction-online', '/ipl-auction-game-with-friends', '/ipl-2026-mega-auction-simulator', '/ipl-auction-game', '/cricket-auction-game'].includes(slug)
       ? '0.95'
-      : ['/ipl-auction-2026', '/ipl-mock-auction-online', '/ipl-auction-game-with-friends', '/ipl-2026-mega-auction-simulator', '/ipl-auction-game', '/cricket-auction-game'].includes(slug)
-        ? '0.95'
-        : '0.85';
+      : '0.85';
     urls.push({
       loc: `${BASE_URL}/${clean}`,
-      changefreq: page?.isOfflineEventPage ? 'daily' : 'weekly',
+      changefreq: 'weekly',
       priority,
+      lastmod: defaultLastMod,
     });
   }
 
@@ -353,12 +306,13 @@ function buildGeneratedSitemapXml(): string {
       loc: `${BASE_URL}/${clean}`,
       changefreq: 'monthly',
       priority: clean === 'about' ? '0.75' : '0.6',
+      lastmod: defaultLastMod,
     });
   }
 
   const entries = urls
     .map(
-      (u) => `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
+      (u) => `  <url>\n    <loc>${escapeHtml(u.loc)}</loc>\n    <lastmod>${u.lastmod}</lastmod>\n    <changefreq>${u.changefreq}</changefreq>\n    <priority>${u.priority}</priority>\n  </url>`
     )
     .join('\n');
 
@@ -524,7 +478,6 @@ export function prerenderSeoRoutesPlugin(adSenseClientId = ''): Plugin {
           title: page.title,
           description: page.metaDescription,
           canonicalUrl,
-          ogImage: page.isOfflineEventPage ? `${BASE_URL}${OFFLINE_EVENT_CONFIG.bannerPath}` : undefined,
           schema: buildPageSchema(page, canonicalUrl),
           innerHtml: buildPageInnerHtml(page),
         });

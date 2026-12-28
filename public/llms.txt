@@ -1,0 +1,25 @@
+# Auction Pitch
+
+> **Entity Disambiguation:** Auction Pitch (https://auctionpitch.vercel.app/) is a **free-to-play online IPL & T20 cricket auction simulator browser game** created by Divye Lalwani. It is **not** the trick-taking card game "Auction Pitch" (also known as Pitch, Setback, or High-Low-Jack).
+
+Auction Pitch lets cricket fans simulate live IPL-style player auctions directly in their mobile or desktop browser with zero downloads required.
+
+## Core Features
+- **Live Real-Time Bidding:** Compete under a countdown gavel against friends via 6-character private room codes or smart AI bots.
+- **227+ IPL & T20 Players:** Scout batters, bowlers, all-rounders, and wicketkeepers with strike rate, economy, averages, base prices (from ₹50 Lakhs), and an objective Auction Score.
+- **Squad & Purse Rules:** Standard rooms use a ₹100 Cr virtual purse; free hourly IPL Mini Auction events run 24/7 with a ₹125 Cr purse, 18–25 squad size, and max 8 overseas players.
+- **100% Free to Play:** Browser-based (Android, iPhone, PC) with optional audio commentary. No real-money gambling or wagering.
+
+## Important Pages
+- [Home & Play Game](https://auctionpitch.vercel.app/): Launch solo AI bot auctions or multiplayer rooms.
+- [Build Your IPL Team](https://auctionpitch.vercel.app/build-your-ipl-team): Draft and construct balanced T20 squads online.
+- [IPL Team Builder Game](https://auctionpitch.vercel.app/ipl-team-builder-game): Tactical bidding simulator for IPL franchise squads.
+- [Cricket Auction Hub](https://auctionpitch.vercel.app/cricket-auction-hub): Complete guide directory for rules, purse math, and strategies.
+- [IPL Auction Simulator](https://auctionpitch.vercel.app/ipl-auction-simulator): Practice live gavel pacing and player valuations.
+- [IPL Mega Auction Game](https://auctionpitch.vercel.app/ipl-mega-auction-game): Full franchise rebuild simulation.
+- [Virtual IPL Auction](https://auctionpitch.vercel.app/virtual-ipl-auction): Multiplayer gavel room experience.
+- [Fantasy IPL Auction Game](https://auctionpitch.vercel.app/fantasy-ipl-auction-game): Live draft alternative to static fantasy credit picks.
+- [IPL Auction Rules & Purse Guide](https://auctionpitch.vercel.app/ipl-auction-rules-and-purse-guide): Overseas caps, squad limits, and budget math.
+- [About Auction Pitch](https://auctionpitch.vercel.app/about): Creator background and independent fan-made disclaimer (not affiliated with BCCI/IPL).
+- [Contact](https://auctionpitch.vercel.app/contact): Official contact details (`divye0005@gmail.com`).
+- [Privacy Policy](https://auctionpitch.vercel.app/privacy-policy) & [Terms of Service](https://auctionpitch.vercel.app/terms-of-service)

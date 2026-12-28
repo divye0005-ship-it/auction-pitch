@@ -1,63 +1,8 @@
 import React from 'react';
 
 export default function HowIplMegaAuctionWorks() {
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebPage",
-        "name": "How IPL Mega Auction Works | Complete Guide & Rules",
-        "description": "Learn exactly how the IPL mega auction works. Understand retention rules, purse limits, RTM cards, and bidding strategies in our comprehensive guide.",
-        "url": "https://auctionpitch.vercel.app/how-ipl-mega-auction-works"
-      },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What is the difference between a mega auction and a mini auction?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "A mega auction happens every 3-4 years where teams release most of their squad, allowing for a massive reshuffle of players. A mini auction happens annually, mostly to fill small gaps caused by player releases or injuries."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What is an RTM (Right to Match) card?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "An RTM card allows a franchise to buy back their previously released player by matching the highest bid made by another team during the auction."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How much purse does each team have?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "The franchise purse changes every cycle based on BCCI regulations. Recently, it has been set around INR 100-120 Crores per team, from which retention costs are deducted."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "What happens if a player remains unsold?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Unsold players can be brought back into the auction pool during the accelerated bidding rounds later in the event if a franchise expresses interest in them."
-            }
-          }
-        ]
-      }
-    ]
-  };
-
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans">
-      <title>How IPL Mega Auction Works | Complete Guide & Rules</title>
-      <meta name="description" content="Learn exactly how the IPL mega auction works. Understand retention rules, purse limits, RTM cards, and bidding strategies in our comprehensive guide." />
-      <script type="application/ld+json">
-        {JSON.stringify(structuredData)}
-      </script>
-
       <main className="max-w-4xl mx-auto px-6 py-12">
         <header className="text-center mb-12">
           <h1 className="text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-teal-500 mb-6">

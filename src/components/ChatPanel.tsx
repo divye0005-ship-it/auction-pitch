@@ -90,17 +90,22 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
 
   const handleSendMessage = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!inputText.trim()) return;
+    const trimmed = inputText.trim().slice(0, 499);
+    if (!trimmed) return;
 
     const newMessage: Message = {
       userId,
       userName,
-      text: inputText.trim(),
+      text: trimmed,
       timestamp: null,
     };
 
     setInputText('');
-    await dbService.sendMessage(roomId, newMessage);
+    try {
+      await dbService.sendMessage(roomId, newMessage);
+    } catch {
+      setInputText(trimmed);
+    }
   };
 
   const handleReaction = (emoji: string) => {
@@ -167,7 +172,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
               setUnreadCount(0);
               setPreviewMessage(null);
             }}
-            className={`fixed bottom-6 right-6 z-50 w-14 h-14 rounded-full glass-dark text-cyan-400 shadow-[0_0_30px_rgba(34,211,238,0.22)] flex flex-col items-center justify-center gap-0.5 hover:scale-110 active:scale-95 transition-all group cursor-pointer border ${
+            className={`fixed bottom-20 sm:bottom-6 right-4 sm:right-6 z-50 w-14 h-14 rounded-full glass-dark text-cyan-400 shadow-[0_0_30px_rgba(34,211,238,0.22)] flex flex-col items-center justify-center gap-0.5 hover:scale-110 active:scale-95 transition-all group cursor-pointer border ${
               unreadCount > 0 ? 'border-red-500/70 shadow-[0_0_28px_rgba(239,68,68,0.4)]' : 'border-cyan-400/35'
             }`}
           >
@@ -202,7 +207,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            className="fixed inset-y-0 right-0 w-full max-w-sm glass-dark border-l border-white/10 z-40 flex flex-col shadow-[0_0_50px_rgba(0,0,0,0.5)]"
+            className="fixed inset-y-0 right-0 w-full max-w-sm bg-[#0a0f1a]/95 backdrop-blur-xl border-l border-white/15 z-[70] flex flex-col shadow-[0_0_50px_rgba(0,0,0,0.8)]"
           >
             <div className="p-6 border-b border-white/10 flex items-center justify-between bg-white/5">
               <div className="flex flex-col">
@@ -212,7 +217,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
                   Live Chat
                 </h3>
               </div>
-              <button onClick={() => setIsOpen(false)} className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors">
+              <button type="button" aria-label="Close Live Chat" onClick={() => setIsOpen(false)} className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-400 hover:text-white transition-colors cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -243,6 +248,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
                 {emojis.map(e => (
                   <button
                     key={e}
+                    type="button"
                     onClick={() => handleReaction(e)}
                     className="text-2xl hover:scale-150 active:scale-90 transition-transform duration-200"
                   >
@@ -253,6 +259,7 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
               <form onSubmit={handleSendMessage} className="flex gap-3">
                 <input
                   type="text"
+                  maxLength={499}
                   value={inputText}
                   onChange={(e) => setInputText(e.target.value)}
                   placeholder="Type a message..."
@@ -260,7 +267,8 @@ const ChatPanel: React.FC<ChatPanelProps> = ({ roomId, userId, userName, hasOthe
                 />
                 <button
                   type="submit"
-                  className="w-12 h-12 rounded-2xl bg-cyan-400 text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(34,211,238,0.3)]"
+                  aria-label="Send message"
+                  className="w-12 h-12 rounded-2xl bg-cyan-400 text-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-[0_0_20px_rgba(34,211,238,0.3)] cursor-pointer"
                 >
                   <Send className="w-5 h-5" />
                 </button>

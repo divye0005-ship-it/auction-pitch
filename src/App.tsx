@@ -44,7 +44,6 @@ const CricketManagerGameOnline = lazyWithRetry(() => import('./pages/CricketMana
 const AboutCreator = lazyWithRetry(() => import('./pages/AboutCreator'));
 const PinnedTournamentEvents = lazyWithRetry(() => import('./components/PinnedTournamentEvents'));
 const AdminReviewPanel = lazyWithRetry(() => import('./components/AdminReviewPanel'));
-const MiniAuctionPromoModal = lazyWithRetry(() => import('./components/MiniAuctionPromoModal'));
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -67,8 +66,6 @@ export default function App() {
   const [selectedTipAmount, setSelectedTipAmount] = useState<number>(50);
   const [activeGuide, setActiveGuide] = useState<string | null>(null);
   const [showCookieSettings, setShowCookieSettings] = useState(false);
-  const [showMiniPromo, setShowMiniPromo] = useState(false);
-  const [miniPromoContext, setMiniPromoContext] = useState<'visit' | 'post_game'>('visit');
   const [pendingOpenRoomsAfterLogin, setPendingOpenRoomsAfterLogin] = useState(false);
   const [openMiniSelectorSignal, setOpenMiniSelectorSignal] = useState(0);
   const [appToast, setAppToast] = useState<{ message: string; isQuota?: boolean } | null>(null);
@@ -181,34 +178,12 @@ export default function App() {
       if (room.isTournament && isAutoMiniEventId(room.eventId)) {
         void eventService.markAutoMiniCompleted(room.eventId!, room.roomId);
       }
-      if (!room.isTournament) {
-        setMiniPromoContext('post_game');
-        setShowMiniPromo(true);
-      }
       trackEvent('auction_completed', {
         mode: room.isTournament ? 'mini_auction_tournament' : room.roomId.startsWith('solo_') ? 'solo_bot' : 'multiplayer',
         players_count: Object.keys(room.players || {}).length,
       });
     }
   }, [room?.status, room?.roomId, room?.isTournament, room?.eventId, lastFinishedRoomId, user?.uid]);
-
-  // Show IPL Mini Auction promotional popup once per browser session on landing
-  useEffect(() => {
-    if (loading || room || currentPath !== '/') return;
-    try {
-      if (sessionStorage.getItem('auctionpitch_mini_promo_seen')) return;
-      const timer = window.setTimeout(() => {
-        setMiniPromoContext('visit');
-        setShowMiniPromo(true);
-        try {
-          sessionStorage.setItem('auctionpitch_mini_promo_seen', '1');
-        } catch {}
-      }, 900);
-      return () => window.clearTimeout(timer);
-    } catch {
-      return;
-    }
-  }, [loading, room, currentPath]);
 
   // Auto-open Play view after Google sign-in if user clicked a pinned auction CTA
   useEffect(() => {
@@ -652,7 +627,12 @@ export default function App() {
   // Removed client-side periodic cleanup to prevent Firestore free-tier read quota exhaustion
 
   const generateRoomId = () => {
-    return Math.random().toString(36).substring(2, 8).toUpperCase();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return code;
   };
 
   const handleCreateRoom = async () => {
@@ -820,7 +800,6 @@ export default function App() {
   };
 
   const handlePromoBookNow = () => {
-    setShowMiniPromo(false);
     if (room) {
       setRoom(null);
     }
@@ -1219,34 +1198,13 @@ export default function App() {
 
             {/* Public Cricket Auction Knowledge Base & SEO Guides */}
             <div className="mt-16 w-full max-w-4xl p-6 sm:p-8 rounded-3xl bg-white/5 border border-white/10 text-center">
-              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base &amp; Delhi Event</span>
+              <span className="text-[10px] font-black text-cyan-400 uppercase tracking-[0.25em] block mb-2">Cricket Auction Knowledge Base</span>
               <h3 className="text-xl sm:text-2xl font-black text-white uppercase tracking-tight mb-3 font-display">Master the IPL Auction Dynamics</h3>
               <p className="text-xs text-slate-400 max-w-xl mx-auto mb-6">
-                Explore in-depth auction strategies, team builder formulas, Delhi offline event tickets organized by Divye Lalwani (Founder of numystic.in), and gavel tactics.
+                Explore in-depth auction strategies, team builder formulas, squad combination guides, and gavel tactics — free to play online (not the card game Setback).
               </p>
               
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-6">
-                <a
-                  href="/offline-ipl-auction-delhi"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/offline-ipl-auction-delhi'); }}
-                  className="p-3.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-amber-300 text-xs font-bold text-center transition-all col-span-2 sm:col-span-1"
-                >
-                  ★ Real Auction Delhi (₹999)
-                </a>
-                <a
-                  href="/divye-lalwani-auction-pitch"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/divye-lalwani-auction-pitch'); }}
-                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
-                >
-                  Divye Lalwani · numystic.in
-                </a>
-                <a
-                  href="/offline-cricket-auction-tickets"
-                  onClick={(e) => { e.preventDefault(); navigateTo('/offline-cricket-auction-tickets'); }}
-                  className="p-3.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white text-xs font-bold text-center transition-all"
-                >
-                  Delhi Event Tickets &amp; Refund
-                </a>
                 <a
                   href="/cricket-auction-hub"
                   onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
@@ -1480,7 +1438,7 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex-1 pb-24 md:pb-0">
+          <div className="flex-1 pb-28 md:pb-24">
             {currentView === 'leaderboard' ? (
               <div className="space-y-6">
                 <Suspense fallback={routeFallback}>
@@ -2235,22 +2193,6 @@ export default function App() {
              {/* Crawlable Internal Links for SEO and Players */}
              <div className="flex flex-wrap justify-center gap-3 text-xs text-slate-400 font-bold max-w-xl mx-auto my-4">
                <a 
-                 href="/offline-ipl-auction-delhi"
-                 onClick={(e) => { e.preventDefault(); navigateTo('/offline-ipl-auction-delhi'); }}
-                 className="text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
-               >
-                 Real Auction Delhi (₹999)
-               </a>
-               <span className="text-slate-600">•</span>
-               <a 
-                 href="/divye-lalwani-auction-pitch"
-                 onClick={(e) => { e.preventDefault(); navigateTo('/divye-lalwani-auction-pitch'); }}
-                 className="hover:text-cyan-400 transition-colors cursor-pointer"
-               >
-                 Divye Lalwani (numystic.in)
-               </a>
-               <span className="text-slate-600">•</span>
-               <a 
                  href="/cricket-auction-hub"
                  onClick={(e) => { e.preventDefault(); navigateTo('/cricket-auction-hub'); }}
                  className="hover:text-cyan-400 transition-colors cursor-pointer"
@@ -2726,7 +2668,7 @@ export default function App() {
                     >
                       <div className="p-4 bg-white rounded-2xl shadow-2xl relative">
                         <img 
-                          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=upi://pay?pa=divye64@oksbi%26pn=Divye%20Lalwani%26am=${selectedTipAmount}%26cu=INR%26tn=AuctionPitch%20Support`} 
+                          src={`https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(`upi://pay?pa=divye64@oksbi&pn=Divye Lalwani&am=${selectedTipAmount}&cu=INR&tn=AuctionPitch Support`)}`} 
                           alt="Support QR Code"
                           className="w-44 h-44 sm:w-48 sm:h-48"
                         />
@@ -2853,16 +2795,6 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Promotional Popup Banner: Shown on Visit & After Normal Auction Completion */}
-      <Suspense fallback={null}>
-        <MiniAuctionPromoModal
-          isOpen={showMiniPromo}
-          triggerContext={miniPromoContext}
-          onClose={() => setShowMiniPromo(false)}
-          onBookNow={handlePromoBookNow}
-        />
-      </Suspense>
 
       {/* Global GDPR/AdSense Cookie Consent Banner */}
       <CookieConsentBanner

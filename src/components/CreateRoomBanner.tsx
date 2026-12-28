@@ -61,16 +61,7 @@ const CreateRoomBanner: React.FC<CreateRoomBannerProps> = ({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onCreateRoom}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onCreateRoom();
-        }
-      }}
-      className="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-cyan-500/14 via-[#0b1320] to-purple-600/14 border border-cyan-400/40 hover:border-cyan-300/70 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left cursor-pointer group"
+      className="relative overflow-hidden rounded-2xl p-4 sm:p-5 bg-gradient-to-r from-cyan-500/14 via-[#0b1320] to-purple-600/14 border border-cyan-400/40 hover:border-cyan-300/70 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left group"
     >
       <div className="flex items-center gap-3.5 min-w-0">
         <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-400/20 to-purple-500/25 border border-cyan-400/40 flex items-center justify-center shrink-0">

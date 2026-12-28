@@ -14,7 +14,7 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
     introDescription:
       'Step into the official Auction Pitch IPL Mini Auction 2026 table featuring RCB, MI, CSK, KKR, RR, GT, PBKS, DC, SRH, and LSG. Bid under a ticking gavel, balance domestic cores with up to 8 overseas match-winners, meet the 18–25 squad rules, and climb the franchise score leaderboard.',
     quickFacts: [
-      { label: 'Event Date', value: '12 Dec 2026 · 12 PM IST' },
+      { label: 'Schedule', value: 'Free · Every 1 Hour (24/7)' },
       { label: 'Franchise Purse', value: '₹125 Crore' },
       { label: 'Squad Limits', value: '18–25 Players (Max 8 OS)' },
       { label: 'Franchises', value: 'All 10 IPL Teams' },
@@ -41,28 +41,28 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
       {
         title: 'Score-Based Championship',
         description:
-          'Every cricketer carries a transparent T20 Auction Score; the franchise with the highest total score wins the event and Smartwatch prize.',
+          'Every cricketer carries a transparent T20 Auction Score; the franchise with the highest total score wins the event trophy.',
         icon: 'trophy',
       },
     ],
     howToSteps: [
       {
         step: '01',
-        title: 'Open the Rooms Section',
+        title: 'Open the Play Section',
         detail:
-          'Sign in with Google on Auction Pitch and open the Rooms tab where the IPL Mini Auction 2026 countdown is pinned at the top.',
+          'Sign in on Auction Pitch and open the Play tab where the free hourly IPL Mini Auction countdown is pinned at the top.',
       },
       {
         step: '02',
         title: 'Pick Your IPL Franchise',
         detail:
-          'Choose an open team from RCB, MI, KKR, RR, GT, PBKS, DC, CSK, SRH, or LSG during Wave 1 or Co-Owner Wave 2.',
+          'Choose an open team from RCB, MI, KKR, RR, GT, PBKS, DC, CSK, SRH, or LSG.',
       },
       {
         step: '03',
-        title: 'Join Live on 12 Dec at 12:00 PM IST',
+        title: 'Join Every Hour, 24/7',
         detail:
-          'Enter the live auction arena with your franchise badge, ₹125 Cr purse, and co-owner table synced in real time.',
+          'Enter the live auction arena on the hour with your franchise badge, ₹125 Cr purse, and real-time bidding table.',
       },
       {
         step: '04',
@@ -73,14 +73,14 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
     ],
     comparisonTable: {
       heading: 'IPL Auction 2026 Mini Event vs Standard Practice Room',
-      subheading: 'See how our live scheduled 10-team event compares with daily free practice auctions.',
-      columns: ['Feature', 'Free Practice Rooms', 'IPL Mini Auction 2026'],
+      subheading: 'See how our live scheduled 10-team event compares with custom friend/bot rooms.',
+      columns: ['Feature', 'Free Practice Rooms', 'Hourly IPL Mini Auction'],
       rows: [
         ['Starting Purse', '₹100 Crore', '₹125 Crore'],
         ['Squad Size Rules', 'Up to 25 Players', 'Min 18 · Max 25 Players'],
         ['Overseas Limit', 'Flexible', 'Strict Max 8 Overseas'],
         ['Participants', 'Solo AI Bots or Friends', 'All 10 Franchises (Up to 20 Owners)'],
-        ['Winner Format', 'Highest Squad Score', 'Highest Score Wins Smartwatch'],
+        ['Winner Format', 'Highest Squad Score', 'Highest Squad Score Trophy'],
       ],
     },
     sections: [
@@ -92,8 +92,8 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
           'Each franchise supports up to two owners working together on a shared ₹125 Crore purse and shared squad list. Wave 1 fills one Lead Owner across all 10 teams first so every franchise gets representation, after which Wave 2 opens the second Co-Owner slot per team.',
         ],
         bulletPoints: [
-          'Live countdown starting now toward 12 December 2026 at 12:00 PM IST.',
-          '280+ Indian and international T20 players so every team can easily complete an 18–25 squad.',
+          'Free hourly auctions run 24/7 automatically with live countdown timers.',
+          '227+ Indian and international T20 players so every team can easily complete an 18–25 squad.',
           'Automatic overseas tracker enforces the real 8-overseas-player maximum during live bidding.',
           'Transparent points-based final standings rank every franchise immediately after the final hammer.',
         ],
@@ -116,9 +116,9 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
     },
     faqs: [
       {
-        question: 'When does the IPL Mini Auction 2026 start on Auction Pitch?',
+        question: 'When does the IPL Mini Auction start on Auction Pitch?',
         answer:
-          'The live IPL Mini Auction 2026 testing event is scheduled for 12 December 2026 at 12:00 PM IST, with a live countdown pinned at the top of the Rooms section.',
+          'Free IPL Mini Auctions start automatically every 1 hour, 24/7 IST, with a live countdown pinned at the top of the Play section.',
       },
       {
         question: 'What are the exact squad rules for the IPL Auction 2026 event?',
@@ -128,10 +128,10 @@ export const TOURNAMENT_SEO_PAGES: Record<string, SeoPageData> = {
       {
         question: 'How is the winner of the IPL Auction 2026 decided?',
         answer:
-          'Each signed cricketer contributes their T20 Auction Score to the franchise total. The team finishing with the highest total squad score wins the battle and the Smartwatch prize.',
+          'Each signed cricketer contributes their T20 Auction Score to the franchise total. The team finishing with the highest total squad score wins the auction trophy.',
       },
       {
-        question: 'Can I still practice free IPL auctions before 12 December?',
+        question: 'Can I still practice free IPL auctions anytime?',
         answer:
           'Yes! Unlimited solo AI bot auctions and private/public friend rooms on Auction Pitch remain 100% free to play anytime in your browser.',
       },

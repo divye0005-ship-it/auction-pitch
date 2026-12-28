@@ -1,63 +1,8 @@
 import React from 'react';
 
 export default function IplAuctionGameFriends() {
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebPage",
-        "name": "IPL Auction Game for Friends | Multiplayer Cricket Draft",
-        "description": "Host a private IPL auction game with your friends online. Bid on players, manage your budget, and see who builds the best T20 cricket squad in real-time.",
-        "url": "https://auctionpitch.vercel.app/ipl-auction-game-for-friends"
-      },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "How do I invite friends to my IPL auction room?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Simply create a private room in Auction Pitch. You will receive a unique 6-character room code. Share this code via WhatsApp or SMS, and your friends can join instantly."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How many friends can play together?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "You can host an auction for up to 10 friends in a single room, replicating the 10 franchises of the real IPL."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Can we mix human players and AI bots?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes! If you only have 3 or 4 friends available, you can choose to include AI bots in your room to fill out the remaining franchise slots."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Is there a time limit for bidding?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Yes, every bid resets a countdown timer (usually 10-15 seconds). If no one raises the bid before the timer hits zero, the player is sold to the highest bidder."
-            }
-          }
-        ]
-      }
-    ]
-  };
-
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans">
-      <title>IPL Auction Game for Friends | Multiplayer Cricket Draft</title>
-      <meta name="description" content="Host a private IPL auction game with your friends online. Bid on players, manage your budget, and see who builds the best T20 cricket squad in real-time." />
-      <script type="application/ld+json">
-        {JSON.stringify(structuredData)}
-      </script>
-
       <main className="max-w-4xl mx-auto px-6 py-12">
         <header className="text-center mb-12">
           <h1 className="text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-500 mb-6">

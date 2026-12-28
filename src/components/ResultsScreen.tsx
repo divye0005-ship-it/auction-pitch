@@ -61,7 +61,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
           const overseasCount = squad.filter((pl) => pl.country && pl.country !== 'India').length;
           const coOwners = allParticipants
             .filter((p) => p.teamCode === code)
-            .map((p) => p.displayName.replace(`${code} · `, ''));
+            .map((p) => (p.displayName || 'Player').replace(`${code} · `, ''));
           return {
             uid: code,
             teamCode: code,
@@ -106,7 +106,7 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
 
   const handleShareResults = async () => {
     const shareText = isTournament && myTeamCode
-      ? `My team ${IPL_TEAM_MAP[myTeamCode]?.name || myTeamCode} finished #${myRank || 1} in the Official IPL Mini Auction 2026 on Auction Pitch with ${myStats?.totalScore || 0} pts! Play now: https://auctionpitch.vercel.app/`
+      ? `My team ${IPL_TEAM_MAP[myTeamCode]?.name || myTeamCode} finished #${myRank || 1} in ${room.title || 'the IPL Mini Auction'} on Auction Pitch with ${myStats?.totalScore || 0} pts! Play now: https://auctionpitch.vercel.app/`
       : `I finished #${myRank || 1} in an Auction Pitch IPL Auction with ${myStats?.totalScore || 0} pts (${myStats?.squadCount || 0} players, ₹${((myStats?.spent || 0) / 100).toFixed(2)} Cr spent)! Play free: https://auctionpitch.vercel.app/`;
     try {
       if (navigator.share) {

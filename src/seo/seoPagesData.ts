@@ -1,6 +1,5 @@
 import { HIGH_IMPRESSION_SEO_PAGES } from './highImpressionSeoPages';
 import { TOURNAMENT_SEO_PAGES } from './tournamentSeoPages';
-import { OFFLINE_EVENT_SEO_PAGES } from './offlineEventSeoPages';
 import { RANKING_BOOST_SEO_PAGES } from './rankingBoostSeoPages';
 
 export interface FaqItem {
@@ -35,13 +34,12 @@ export interface SeoPageData {
   metaDescription: string;
   h1: string;
   category:
-    | 'Offline Event · Delhi'
+    | 'IPL Auction 2026 & Live Events'
     | 'IPL Auction Game'
     | 'Team Building & Strategy'
     | 'IPL & Cricket Gaming'
     | 'Quick Play & Game Modes';
   badge: string;
-  isOfflineEventPage?: boolean;
   introLead: string;
   introDescription: string;
   quickFacts?: {
@@ -67,7 +65,6 @@ export interface SeoPageData {
 export const BASE_URL = 'https://auctionpitch.vercel.app';
 
 export const SEO_PAGES: Record<string, SeoPageData> = {
-  ...OFFLINE_EVENT_SEO_PAGES,
   ...TOURNAMENT_SEO_PAGES,
   ...HIGH_IMPRESSION_SEO_PAGES,
   ...RANKING_BOOST_SEO_PAGES,
@@ -1418,18 +1415,6 @@ export const SEO_PAGES: Record<string, SeoPageData> = {
 export const SEO_SLUGS = Object.keys(SEO_PAGES);
 
 export const SEO_CATEGORIES = [
-  {
-    name: 'Real Auction – Offline Event in Delhi',
-    description:
-      'Live offline IPL-style cricket auction event in Delhi organized by Divye Lalwani (Founder of numystic.in). ₹999 Audience Tickets with a 100% Refund Guarantee.',
-    slugs: [
-      '/offline-ipl-auction-delhi',
-      '/real-auction-event-delhi',
-      '/offline-cricket-auction-tickets',
-      '/ipl-auction-event-near-me',
-      '/divye-lalwani-auction-pitch',
-    ],
-  },
   {
     name: 'IPL Auction 2026 & Live Events',
     description: 'Official 10-team IPL Mini Auction 2026, IPL 2026 Mega Auction simulator, IPL Auction 2027 mock prep, Mega IPL Auction hub, and how-to-play guides.',

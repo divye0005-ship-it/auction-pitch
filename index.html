@@ -4,9 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Auction Pitch – Free Online IPL &amp; Cricket Auction Game</title>
-    <meta name="description" content="Play the free IPL &amp; cricket auction game online! Bid live with a ₹100 Cr purse against friends or smart AI bots—no download needed. Start playing now." />
-    <meta name="keywords" content="ipl, IPL auction, ipl auction game, cricket auction game, offline ipl auction delhi, real auction delhi, offline cricket auction event delhi, Divye Lalwani, numystic.in, auction pitch" />
-    <meta name="author" content="Divye Lalwani (Founder of numystic.in)" />
+    <meta name="description" content="Play Auction Pitch — the free online IPL &amp; cricket auction game! Bid live with a ₹100 Cr purse against friends or smart AI bots. No download needed." />
+    <meta name="keywords" content="ipl auction game, cricket auction game, ipl auction simulator, free online cricket auction, mock ipl auction, ipl team builder game, auction pitch" />
+    <meta name="author" content="Divye Lalwani" />
     <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
     <link rel="canonical" href="https://auctionpitch.vercel.app/" />
     <meta name="google-site-verification" content="Ye5AKpmBhcHDMy4IVxl8ye2WUBy9Rc9zYHDxMRfPP4M" />
@@ -66,7 +66,7 @@
             ad_personalization: 'granted'
           });
         } else if (savedConsent === 'essential') {
-          gtag('consent', 'default', {
+          gtag('consent', 'update', {
             analytics_storage: 'denied',
             ad_storage: 'denied',
             ad_user_data: 'denied',
@@ -82,17 +82,21 @@
 
     <!-- Open Graph / Facebook / WhatsApp -->
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_IN" />
     <meta property="og:title" content="Auction Pitch – Free Online IPL &amp; Cricket Auction Game" />
-    <meta property="og:description" content="Play the free IPL &amp; cricket auction game online! Bid live with a ₹100 Cr purse against friends or smart AI bots—no download needed." />
+    <meta property="og:description" content="Play the free online IPL &amp; cricket auction game! Bid live with a ₹100 Cr purse against friends or smart AI bots — no download needed." />
     <meta property="og:url" content="https://auctionpitch.vercel.app/" />
     <meta property="og:site_name" content="Auction Pitch" />
-    <meta property="og:image" content="https://scores.iplt20.com/ipl/playerimages/Virat%20Kohli.png" />
+    <meta property="og:image" content="https://auctionpitch.vercel.app/android-chrome-512x512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="Auction Pitch – Free Online IPL &amp; Cricket Auction Game" />
 
     <!-- Twitter / X -->
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Auction Pitch – Free Online IPL &amp; Cricket Auction Game" />
-    <meta name="twitter:description" content="Play the free IPL &amp; cricket auction game online! Live bidding, ₹100 Cr purse, private friend rooms &amp; smart AI bots." />
-    <meta name="twitter:image" content="https://scores.iplt20.com/ipl/playerimages/Virat%20Kohli.png" />
+    <meta name="twitter:description" content="Play the free online IPL &amp; cricket auction game! Live bidding, ₹100 Cr purse, private friend rooms &amp; smart AI bots." />
+    <meta name="twitter:image" content="https://auctionpitch.vercel.app/android-chrome-512x512.png" />
 
     <!-- Schema.org Structured Data -->
     <script type="application/ld+json">
@@ -103,14 +107,19 @@
           "@type": "WebSite",
           "@id": "https://auctionpitch.vercel.app/#website",
           "name": "Auction Pitch",
-          "alternateName": ["AuctionPitch", "Auction Pitch IPL Auction Game"],
-          "url": "https://auctionpitch.vercel.app/"
+          "alternateName": ["AuctionPitch", "Auction Pitch IPL Auction Game", "Auction Pitch Cricket Simulator"],
+          "description": "Free online IPL & T20 cricket auction simulator browser game (not the trick-taking card game Auction Pitch / Setback).",
+          "inLanguage": "en-IN",
+          "url": "https://auctionpitch.vercel.app/",
+          "publisher": { "@id": "https://auctionpitch.vercel.app/#organization" }
         },
         {
           "@type": "Organization",
           "@id": "https://auctionpitch.vercel.app/#organization",
           "name": "Auction Pitch",
           "url": "https://auctionpitch.vercel.app/",
+          "email": "divye0005@gmail.com",
+          "founder": { "@id": "https://auctionpitch.vercel.app/#divye-lalwani" },
           "logo": {
             "@type": "ImageObject",
             "url": "https://auctionpitch.vercel.app/android-chrome-512x512.png",
@@ -119,12 +128,20 @@
           }
         },
         {
-          "@type": "SoftwareApplication",
-          "name": "IPL Auction Game - Auction Pitch",
-          "alternateName": ["IPL Auction Simulator", "IPL Game", "Cricket Auction Simulator"],
+          "@type": "VideoGame",
+          "@id": "https://auctionpitch.vercel.app/#game",
+          "name": "Auction Pitch – IPL & Cricket Auction Game",
+          "alternateName": ["IPL Auction Simulator", "IPL Auction Game", "Cricket Auction Simulator"],
           "applicationCategory": "GameApplication",
+          "genre": ["Sports Simulation", "Cricket", "Strategy"],
+          "gamePlatform": ["Web Browser", "iOS", "Android", "Desktop"],
+          "playMode": ["SinglePlayer", "MultiPlayer"],
           "operatingSystem": "Web, iOS, Android, Desktop",
-          "description": "The premier real-time multiplayer IPL auction game and cricket auction simulator. Bid live on IPL cricketers, strategize purse budgets, and build championship T20 squads with friends or intelligent AI.",
+          "inLanguage": "en-IN",
+          "url": "https://auctionpitch.vercel.app/",
+          "image": "https://auctionpitch.vercel.app/android-chrome-512x512.png",
+          "publisher": { "@id": "https://auctionpitch.vercel.app/#organization" },
+          "description": "Free real-time multiplayer IPL & T20 cricket auction game and simulator (not the trick-taking card game Auction Pitch / Setback). Bid live on 227+ cricketers, manage a ₹100 Cr purse (₹125 Cr in hourly Mini Auctions), and build winning squads with friends or AI bots.",
           "offers": {
             "@type": "Offer",
             "price": "0",
@@ -132,59 +149,22 @@
           }
         },
         {
-          "@type": "Event",
-          "name": "Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Auction Event in Delhi",
-          "startDate": "2026-12-27",
-          "description": "Live offline IPL-style cricket auction event in Delhi (Tentative Date: 27 December, Delhi venue revealing soon) organized by Divye Lalwani (Founder of numystic.in). Audience tickets ₹999 (MRP ₹4,999). 100% Refund Guarantee if required number of responses are not met.",
-          "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
-          "eventStatus": "https://schema.org/EventScheduled",
-          "image": ["https://auctionpitch.vercel.app/assets/aistudio/file_0000000093e8820a991a67b79bd8d757_915c0e7f.png"],
-          "location": {
-            "@type": "Place",
-            "name": "Delhi (Venue revealing soon)",
-            "address": {
-              "@type": "PostalAddress",
-              "addressLocality": "New Delhi",
-              "addressRegion": "Delhi",
-              "addressCountry": "IN"
-            }
-          },
-          "organizer": {
-            "@type": "Person",
-            "name": "Divye Lalwani",
-            "url": "https://auctionpitch.vercel.app/divye-lalwani-auction-pitch",
-            "sameAs": ["https://numystic.in", "https://www.linkedin.com/in/divyelalwani"]
-          },
-          "offers": {
-            "@type": "Offer",
-            "name": "Audience Ticket – Real Auction Delhi",
-            "price": "999",
-            "priceCurrency": "INR",
-            "availability": "https://schema.org/InStock",
-            "url": "https://auctionpitch.vercel.app/offline-ipl-auction-delhi"
-          }
-        },
-        {
           "@type": "Person",
+          "@id": "https://auctionpitch.vercel.app/#divye-lalwani",
           "name": "Divye Lalwani",
-          "jobTitle": "Founder of numystic.in & Creator of Auction Pitch",
-          "url": "https://auctionpitch.vercel.app/divye-lalwani-auction-pitch",
-          "sameAs": ["https://numystic.in", "https://www.linkedin.com/in/divyelalwani"],
-          "founder": {
-            "@type": "Organization",
-            "name": "numystic.in",
-            "url": "https://numystic.in"
-          }
+          "jobTitle": "Creator of Auction Pitch",
+          "url": "https://auctionpitch.vercel.app/about",
+          "sameAs": ["https://www.linkedin.com/in/divyelalwani", "https://www.instagram.com/divyay_18"]
         },
         {
           "@type": "FAQPage",
           "mainEntity": [
             {
               "@type": "Question",
-              "name": "What is the IPL auction game?",
+              "name": "What is Auction Pitch (IPL auction game)?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "The IPL auction game on Auction Pitch is a free real-time cricket auction simulator where you take the role of an IPL franchise owner. You start with a ₹100 Crore purse and bid against other players or smart AI bots to assemble your dream squad of batters, bowlers, all-rounders, and wicket-keepers."
+                "text": "Auction Pitch is a free real-time online IPL & T20 cricket auction simulator game — not the trick-taking card game Auction Pitch / Setback. You start with a ₹100 Crore purse in standard rooms (or ₹125 Cr in free hourly Mini Auctions) and bid against friends or AI bots to build the highest-scoring squad."
               }
             },
             {
@@ -200,7 +180,7 @@
               "name": "How does bidding and purse management work in the IPL auction simulator?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Each room starts each franchise with a virtual purse (e.g. ₹100 Cr). When a player is presented, participants place progressive bids within the timer countdown. If the timer reaches zero with your bid on top, you acquire the cricketer and their auction score is credited to your total standings."
+                "text": "Each room starts each franchise with a virtual purse (₹100 Cr standard or ₹125 Cr in hourly Mini Auctions). When a player enters the gavel podium, participants place progressive bids within the timer countdown. If the timer reaches zero with your bid on top, you acquire the cricketer and their Auction Score counts toward your final standings."
               }
             },
             {
@@ -225,30 +205,19 @@
     <noscript>
       <h1>IPL Auction Game – Free Online Cricket Auction Simulator</h1>
       <p>
-        Welcome to Auction Pitch, the leading free IPL auction game and IPL cricket auction simulator.
-        Compete in the IPL mega auction, bid on marquee players like Virat Kohli, Rohit Sharma, Jasprit Bumrah,
-        and manage your ₹100 Crore purse to assemble the ultimate cricket squad.
+        Auction Pitch is a free online IPL &amp; T20 cricket auction game and simulator (not the trick-taking card game Setback / Auction Pitch).
+        Bid live on 227+ cricketers including Virat Kohli, Rohit Sharma, and Jasprit Bumrah, manage your ₹100 Crore purse, and build the ultimate T20 squad against friends or smart AI bots.
       </p>
-      <h2>Top Features of IPL Auction Game:</h2>
+      <h2>Top Features of Auction Pitch:</h2>
       <ul>
         <li>Real-time live bidding against friends or intelligent AI cricket bots</li>
-        <li>Authentic IPL player database with updated T20 statistics, strike rates, and auction scores</li>
+        <li>227+ IPL &amp; T20 player database with strike rates, economy, and Auction Scores</li>
         <li>Voice commentary announcements and realistic auction timer countdown</li>
-        <li>100% free multiplayer cricket auction simulator with instant room codes</li>
+        <li>100% free multiplayer cricket auction simulator with instant 6-character room codes</li>
       </ul>
-      <h2>Auction Pitch Presents: REAL AUCTION – Offline IPL-Style Event in Delhi</h2>
-      <p>
-        Tentative Date: 27 December at Delhi (Venue revealing soon). Organized by Divye Lalwani (Creator of Auction Pitch &amp; Founder of numystic.in). Audience Tickets ₹999 (MRP ₹4,999).
-        100% Refund Guarantee: If we do not get the required number of responses, we will refund 100% of the ticket price.
-      </p>
-      <h2>Explore Cricket Auction Guides &amp; Offline Event Pages:</h2>
+      <h2>Explore Cricket Auction Guides:</h2>
       <nav>
         <ul>
-          <li><a href="/offline-ipl-auction-delhi">Offline IPL-Style Auction Event in Delhi (₹999 Tickets)</a></li>
-          <li><a href="/real-auction-event-delhi">Real Auction Event Delhi – Live Cricket Bidding</a></li>
-          <li><a href="/offline-cricket-auction-tickets">Offline Cricket Auction Tickets &amp; 100% Refund Policy</a></li>
-          <li><a href="/ipl-auction-event-near-me">IPL Auction Event Near Me – Delhi NCR</a></li>
-          <li><a href="/divye-lalwani-auction-pitch">Divye Lalwani – Founder of numystic.in &amp; Event Organizer</a></li>
           <li><a href="/cricket-auction-hub">Cricket Auction Master Hub</a></li>
           <li><a href="/ipl-mock-auction-online">IPL Mock Auction Online Free</a></li>
           <li><a href="/ipl-auction-game-with-friends">IPL Auction Game With Friends</a></li>

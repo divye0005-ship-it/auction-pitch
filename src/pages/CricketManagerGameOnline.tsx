@@ -1,55 +1,8 @@
 import React from 'react';
 
 export default function CricketManagerGameOnline() {
-  const structuredData = {
-    "@context": "https://schema.org",
-    "@graph": [
-      {
-        "@type": "WebPage",
-        "name": "Cricket Manager Game Online | Build Your Dream T20 Squad",
-        "description": "Step into the shoes of a franchise owner. Our online cricket manager game focuses on the most exciting part of the sport: the high-stakes player auction.",
-        "url": "https://auctionpitch.vercel.app/cricket-manager-game-online"
-      },
-      {
-        "@type": "FAQPage",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "What makes this different from traditional cricket games?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Unlike games where you control batsmen and bowlers with a joystick, this is a strategic management simulation. Your success depends on financial planning, statistical analysis, and outsmarting opponents in the auction room."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "How is my team evaluated after the auction?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "The platform calculates a dynamic squad rating based on individual player stats, role balance (having enough bowlers vs batters), and how efficiently you utilized your purse."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "Do I have to manage the matches after the auction?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Currently, Auction Pitch focuses purely on the thrill of the draft and squad building phase, determining the winner based on the strength of the final assembled roster."
-            }
-          }
-        ]
-      }
-    ]
-  };
-
   return (
     <div className="min-h-screen bg-slate-900 text-slate-100 font-sans">
-      <title>Cricket Manager Game Online | Build Your Dream T20 Squad</title>
-      <meta name="description" content="Step into the shoes of a franchise owner. Our online cricket manager game focuses on the most exciting part of the sport: the high-stakes player auction." />
-      <script type="application/ld+json">
-        {JSON.stringify(structuredData)}
-      </script>
-
       <main className="max-w-4xl mx-auto px-6 py-12">
         <header className="text-center mb-12">
           <h1 className="text-4xl md:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-rose-400 to-red-500 mb-6">

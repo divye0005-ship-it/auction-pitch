@@ -374,18 +374,15 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
     ? pinnedEvents.find((e) => e.eventId === checkoutTeam.eventId) || modalEvent
     : null;
 
-  // Guarantee IPL Mega Auction (₹9) is ALWAYS prioritized and shown within maxDisplay (max 3 on Play tab)
+  // Show only free active official auctions (₹9 paid Mega promo removed)
   const displayedPinnedEvents = (() => {
-    const activeEvents = pinnedEvents.filter((e) => !isMiniAuctionExpired(e, nowTick));
-    const megaEvents = activeEvents.filter((e) => e.auctionType === 'mega' || e.dealPrice > 0);
-    const otherEvents = activeEvents.filter((e) => !(e.auctionType === 'mega' || e.dealPrice > 0));
-    const ordered = [...megaEvents, ...otherEvents];
-    return typeof maxDisplay === 'number' && maxDisplay > 0 ? ordered.slice(0, maxDisplay) : ordered;
+    const activeEvents = pinnedEvents.filter(
+      (e) => !isMiniAuctionExpired(e, nowTick) && (e.dealPrice ?? 0) === 0
+    );
+    return typeof maxDisplay === 'number' && maxDisplay > 0 ? activeEvents.slice(0, maxDisplay) : activeEvents;
   })();
 
-  const hasPinnedMega = displayedPinnedEvents.some((e) => e.auctionType === 'mega' || e.dealPrice > 0);
-  const showStaticMegaStrip =
-    !hasPinnedMega && (typeof maxDisplay !== 'number' || displayedPinnedEvents.length < maxDisplay);
+  const showStaticMegaStrip = false;
 
   const handleOpenTeamPicker = (eventId: string) => {
     setActiveModalEventId(eventId);
@@ -1012,11 +1009,11 @@ const PinnedTournamentEvents: React.FC<PinnedTournamentEventsProps> = ({
         {/* Compact Mini & Mega Official Rules Strip */}
         <div className="rounded-xl px-3.5 py-2 bg-white/[0.02] border border-white/10 text-[11px] text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-left">
           <span>
-            <strong className="text-amber-300">Mega Auction:</strong> ₹9 Ticket · Win Smartwatch, Gaming Console, Cricket Bat &amp; more
+            <strong className="text-emerald-400">Mini Auction:</strong> Free · Auto-starts every 1 hour (24/7)
           </span>
           <span className="hidden sm:inline text-slate-600">|</span>
           <span>
-            <strong className="text-emerald-400">Mini Auction:</strong> Free · Auto-starts every 1 hour (24/7)
+            <strong className="text-cyan-300">Private Rooms:</strong> Free · Play with friends or AI bots anytime
           </span>
         </div>
       </div>

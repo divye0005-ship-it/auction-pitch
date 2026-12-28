@@ -15,7 +15,7 @@ export function usePageMetadata({
   description,
   canonicalUrl,
   ogType = 'website',
-  ogImage = 'https://scores.iplt20.com/ipl/playerimages/Virat%20Kohli.png',
+  ogImage = 'https://auctionpitch.vercel.app/android-chrome-512x512.png',
   schema,
   enabled = true,
 }: PageMetadataConfig) {
@@ -64,7 +64,8 @@ export function usePageMetadata({
     setPropertyMeta('og:description', description);
     setPropertyMeta('og:url', canonicalUrl);
     setPropertyMeta('og:type', ogType);
-    setPropertyMeta('og:site_name', 'Auction Pitch - IPL Auction Simulator');
+    setPropertyMeta('og:site_name', 'Auction Pitch');
+    setPropertyMeta('og:locale', 'en_IN');
     if (ogImage) {
       setPropertyMeta('og:image', ogImage);
     }
@@ -77,8 +78,11 @@ export function usePageMetadata({
       setMeta('twitter:image', ogImage);
     }
 
-    // 6. JSON-LD Schema
+    // 6. JSON-LD Schema (replace existing ld+json scripts so hydration never duplicates graphs)
     const schemaId = 'dynamic-seo-schema';
+    document.querySelectorAll('script[type="application/ld+json"]').forEach((el) => {
+      if (el.id !== schemaId) el.remove();
+    });
     let scriptEl = document.getElementById(schemaId) as HTMLScriptElement | null;
     if (schema) {
       if (!scriptEl) {
@@ -92,7 +96,7 @@ export function usePageMetadata({
       scriptEl.remove();
     }
 
-    // Cleanup on unmount (restore defaults if needed)
+    // Cleanup on unmount
     return () => {
       const existingScript = document.getElementById(schemaId);
       if (existingScript) {
